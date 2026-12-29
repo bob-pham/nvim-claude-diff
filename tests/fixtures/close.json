@@ -1,0 +1,47 @@
+{
+  "name": "close unlocks",
+  "user": [
+    {
+      "e": "comment",
+      "id": "m1",
+      "thread": "t1",
+      "root": "/w/repo",
+      "file": "src/app.ts",
+      "l1": 10,
+      "l2": 14,
+      "side": "new",
+      "text": "local x = 1",
+      "body": "body 1"
+    },
+    {
+      "e": "close"
+    }
+  ],
+  "claude": [
+    {
+      "e": "attached",
+      "pid": 1,
+      "session": "s",
+      "cwd": "/w/repo"
+    }
+  ],
+  "expect": {
+    "turn": "user",
+    "round": 0,
+    "executing": false,
+    "locked": false,
+    "closed": true,
+    "plan": "",
+    "threads": {
+      "t1": {
+        "l1": 10,
+        "l2": 14,
+        "resolved": false,
+        "messages": 1
+      }
+    },
+    "pending": [
+      "m1"
+    ]
+  }
+}

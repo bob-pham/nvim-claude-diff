@@ -1,0 +1,303 @@
+*claude-review.txt*   Review Claude's changes from Neovim, in turns
+
+==============================================================================
+CONTENTS                                             *claude-review-contents*
+
+  1. Introduction ........................ |claude-review|
+  2. Requirements and install ............ |claude-review-install|
+  3. Commands ............................ |claude-review-commands|
+  4. Keys ................................ |claude-review-keys|
+  5. Turns and the lock .................. |claude-review-turns|
+  6. Configuration ....................... |claude-review-config|
+  7. Events .............................. |claude-review-events|
+  8. Lua API ............................. |claude-review-api|
+  9. State on disk ....................... |claude-review-state|
+ 10. Troubleshooting ..................... |claude-review-troubleshooting|
+
+==============================================================================
+1. INTRODUCTION                                               *claude-review*
+
+You comment on lines in a diffview.nvim diff. The comments go to the Claude
+Code session you already have running. Claude replies in threads and writes a
+plan, but it cannot edit the code until you end your turn.
+
+There are two halves: this Neovim plugin and a Claude Code plugin named
+`nvim-review`, in `claude/`. You need both.
+
+Start a review with |:ClaudeReview|, or from Claude with >
+    /nvim-review:review [base]
+<
+A session matches when its directory is the project, or is above or below it.
+If several match, you are asked to pick one. A session started in a directory
+that holds several repositories reviews all of them, one diff tab each.
+
+If there is a plan file for the session, it opens in a split the first time a
+review opens, and you can comment on it too.
+
+==============================================================================
+2. REQUIREMENTS AND INSTALL                           *claude-review-install*
+
+- Neovim 0.10+
+- git 2.31+
+- sindrets/diffview.nvim
+- Claude Code 2.1.287+
+- On Linux, bubblewrap (`bwrap`) for the shell lock
+
+With lazy.nvim: >lua
+    {
+      'bob-pham/nvim-claude-diff',
+      dependencies = { 'sindrets/diffview.nvim' },
+      lazy = false, -- needed so that Claude can find this Neovim
+      config = function()
+        require('claude-review').setup()
+      end,
+    }
+<
+With |vim.pack| (Neovim 0.12): >lua
+    vim.pack.add {
+      'https://github.com/sindrets/diffview.nvim',
+      'https://github.com/bob-pham/nvim-claude-diff',
+    }
+    require('claude-review').setup()
+<
+In Claude Code: >
+    /plugin marketplace add bob-pham/nvim-claude-diff
+    /plugin install nvim-review@nvim-claude-diff
+<
+Then run `/reload-plugins` or restart the session.
+Check both halves with `:checkhealth claude-review`.
+
+==============================================================================
+3. COMMANDS                                          *claude-review-commands*
+
+                                                              *:ClaudeReview*
+:ClaudeReview[!] [base]
+    Start a review, or return to the open one. [base] is what the working tree
+    is compared with: any revision, `merge-base` (where your branch left the
+    main branch) or `last-turn` (the files as they were when you last ended
+    your turn). With [!], do not wait for a busy Claude.
+
+                                                       *:ClaudeReviewComment*
+:[range]ClaudeReviewComment [text]
+    Comment on the line or range. Without [text], a window opens for it:
+    `:w` or <C-s> sends, `q` cancels.
+
+                                                        *:ClaudeReviewThread*
+:ClaudeReviewThread [id]
+    Open a thread, by default the one under the cursor. In the thread window:
+    `r` replies, `x` resolves or reopens, `q` closes. Only you resolve a
+    thread.
+
+                                                       *:ClaudeReviewThreads*
+:ClaudeReviewThreads
+    List every thread in the quickfix window.
+
+                                                         *:ClaudeReviewFiles*
+:ClaudeReviewFiles[!]
+    Pick an unchanged file to add to the diff. With [!], toggle showing every
+    tracked file.
+
+                                                          *:ClaudeReviewDone*
+:ClaudeReviewDone
+    End your turn. Offers to save unsaved files under review first.
+
+                                                          *:ClaudeReviewTake*
+:ClaudeReviewTake
+    Take the turn back during Claude's turn. Edits lock again. Claude is not
+    stopped.
+
+                                                         *:ClaudeReviewClose*
+:ClaudeReviewClose
+    Close the review and let Claude edit.
+
+                                                             */unlock-review*
+/unlock-review
+    Typed in Claude Code: close the review from that side.
+
+==============================================================================
+4. KEYS                                                  *claude-review-keys*
+
+Default         Config name   Action ~
+<leader>vv      start         |:ClaudeReview|
+<leader>vc      comment       |:ClaudeReviewComment| (normal and visual)
+<leader>vt      thread        |:ClaudeReviewThread|
+<leader>vl      threads       |:ClaudeReviewThreads|
+<leader>vf      files         |:ClaudeReviewFiles|
+<leader>vd      done          |:ClaudeReviewDone|
+<leader>vq      close         |:ClaudeReviewClose|
+
+`start` is global and is set by `setup()`. The others exist only in buffers of
+files under review.
+
+Signs: `●` open, `◆` Claude replied last, `✓` resolved.
+
+==============================================================================
+5. TURNS AND THE LOCK                                   *claude-review-turns*
+
+Your turn ~
+The lock starts once the Claude session has attached to the review. If Claude
+is busy, that happens when it finishes. Comments are sent to the session, and
+ones written close together go as one message. You can keep editing, and you
+can still type in the Claude chat.
+
+Claude's turn ~
+|:ClaudeReviewDone| records the working tree and hands over. Review files are
+read-only in Neovim. Claude can edit once it starts carrying out the plan. The
+turn comes back when Claude says it is finished, or when its reply ends with no
+background agents still running. Comments you write while Claude is applying
+changes are sent afterwards.
+
+The lock ~                                               *claude-review-lock*
+It covers the reviewed repositories, their git directories and the review state
+directory. It applies to every Claude Code session that has the plugin loaded.
+A session working outside a reviewed worktree can still commit in other
+worktrees of the same repository.
+
+- `Edit`, `Write` and `NotebookEdit` are refused for locked paths.
+- Shell commands run in a sandbox (`sandbox-exec` or `bwrap`) that cannot write
+  to locked paths.
+- MCP tools are refused when an argument is an absolute path inside a locked
+  directory.
+
+Limits ~                                               *claude-review-limits*
+- Processes started before the review can still write.
+- MCP servers that are not given a path are not stopped.
+- Claude Code sessions without the plugin, and other programs, are not locked.
+- Without a sandbox tool, or with Claude Code's own sandbox turned on, shell
+  commands are limited to a small read-only list (such as `ls`, `cat`, `grep`,
+  `git status`, `git diff`), joined only by pipes.
+
+==============================================================================
+6. CONFIGURATION                                       *claude-review-config*
+
+                                                     *claude-review.setup()*
+Defaults: >lua
+    require('claude-review').setup {
+      -- Any revision, 'merge-base' or 'last-turn'
+      base = 'HEAD',
+      -- Show the session's plan in a split the first time a review opens
+      plan = { enabled = true, height = 12 },
+      signs = { open = '●', reply = '◆', resolved = '✓' },
+      -- Set a key to false to leave it unmapped
+      keys = {
+        start = '<leader>vv',
+        comment = '<leader>vc',
+        thread = '<leader>vt',
+        threads = '<leader>vl',
+        files = '<leader>vf',
+        done = '<leader>vd',
+        close = '<leader>vq',
+      },
+      -- function(sessions, done), call done(session or nil)
+      pick_session = nil,
+    }
+<
+                                                   *claude-review-highlights*
+Highlight groups: `ClaudeReviewOpen`, `ClaudeReviewReply`,
+`ClaudeReviewResolved`.
+
+==============================================================================
+7. EVENTS                                              *claude-review-events*
+
+|User| autocommands. Every one has `data.review`, the review id.
+
+                                                       *ClaudeReviewOpened*
+ClaudeReviewOpened       The diff has been opened.
+                                                     *ClaudeReviewAttached*
+ClaudeReviewAttached     A Claude session joined the review.
+                                                        *ClaudeReviewReply*
+ClaudeReviewReply        A thread got a new reply from Claude. `data.thread`.
+                                                  *ClaudeReviewTurnChanged*
+ClaudeReviewTurnChanged  The turn changed. `data.turn` is `user` or `claude`.
+                                                       *ClaudeReviewClosed*
+ClaudeReviewClosed       The review was closed.
+
+Example: >lua
+    vim.api.nvim_create_autocmd('User', {
+      pattern = 'ClaudeReviewTurnChanged',
+      callback = function(args)
+        if args.data.turn == 'user' then
+          vim.notify 'Your turn'
+        end
+      end,
+    })
+<
+==============================================================================
+8. LUA API                                                *claude-review-api*
+
+All from `require('claude-review')`.
+
+                                                      *claude-review.open()*
+open({ base?, now? })     Start a review or return to it.
+                                                   *claude-review.comment()*
+comment(l1, l2, body?)    Comment on lines of the current buffer. Asks for the
+                          text without `body`.
+                                                     *claude-review.reply()*
+reply(id, body)           Reply on a thread, reopening it if resolved.
+                                                   *claude-review.resolve()*
+resolve(id, resolved?)    Resolve a thread, or reopen it with `false`.
+                                                    *claude-review.thread()*
+thread(id?)               Open a thread, by default the one under the cursor.
+                                                      *claude-review.done()*
+done()                    End your turn.
+                                                      *claude-review.take()*
+take()                    Take the turn back.
+                                                     *claude-review.close()*
+close()                   Close the review.
+                                                    *claude-review.status()*
+status()                  `{ id, turn, round, attached, threads, unread }`, or
+                          `nil` with no review.
+                                                *claude-review.statusline()*
+statusline()              A short string for your statusline, empty with no
+                          review.
+
+==============================================================================
+9. STATE ON DISK                                        *claude-review-state*
+
+State is stored in the first of these that is set:
+
+    1. `$CLAUDE_REVIEW_STATE`
+    2. `$XDG_STATE_HOME/claude-review`
+    3. `~/.local/state/claude-review`
+
+Neovim and Claude Code must see the same values, or they will not find each
+other.
+
+|:ClaudeReviewDone| also records a snapshot under `refs/claude-review/<id>` in
+each repository, without touching the index, stash or branches.
+|:ClaudeReviewClose| removes it. Claude's latest plan is copied to
+`$TMPDIR/claude-review/<id>/plan.md`.
+
+A review survives restarting Neovim: run |:ClaudeReview| again. A running
+Claude session is still needed.
+
+==============================================================================
+10. TROUBLESHOOTING                           *claude-review-troubleshooting*
+
+Start with `:checkhealth claude-review`.
+
+No Claude session ~
+Start `claude` in the project and retry.
+
+A session is running without the nvim-review plugin ~
+Install it (|claude-review-install|), then run `/reload-plugins` there or
+restart the session.
+
+The review does not open, Claude is busy ~
+It opens when Claude finishes. `:ClaudeReview!` asks it to start now.
+
+Starting from Claude does not open Neovim ~
+The review is still ready: run |:ClaudeReview| in the project. Claude finds
+only a Neovim that loaded this plugin at startup, has a UI, and whose working
+directory is related to its own. `nvim` must be on Claude's PATH.
+
+No changes to show ~
+Use |:ClaudeReviewFiles| to review any file.
+
+Edits stay locked ~
+Use |:ClaudeReviewDone|, |:ClaudeReviewClose|, or |/unlock-review| in Claude.
+
+It is stuck on Claude's turn ~
+Use |:ClaudeReviewTake|.
+
+ vim:tw=78:ts=8:ft=help:norl:

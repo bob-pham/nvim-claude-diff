@@ -1,0 +1,108 @@
+{
+  "name": "two rounds with resolve and reopen",
+  "user": [
+    {
+      "e": "comment",
+      "id": "m1",
+      "thread": "t1",
+      "root": "/w/repo",
+      "file": "src/app.ts",
+      "l1": 10,
+      "l2": 14,
+      "side": "new",
+      "text": "local x = 1",
+      "body": "body 1"
+    },
+    {
+      "e": "comment",
+      "id": "m2",
+      "thread": "t2",
+      "root": "/w/repo",
+      "file": "src/app.ts",
+      "l1": 10,
+      "l2": 14,
+      "side": "new",
+      "text": "local x = 1",
+      "body": "body 2"
+    },
+    {
+      "e": "end",
+      "n": 1
+    },
+    {
+      "e": "resolve",
+      "thread": "t1",
+      "resolved": true
+    },
+    {
+      "e": "resolve",
+      "thread": "t2",
+      "resolved": true
+    },
+    {
+      "e": "resolve",
+      "thread": "t1",
+      "resolved": false
+    },
+    {
+      "e": "end",
+      "n": 2
+    }
+  ],
+  "claude": [
+    {
+      "e": "attached",
+      "pid": 1,
+      "session": "s",
+      "cwd": "/w/repo"
+    },
+    {
+      "e": "ack",
+      "ids": [
+        "m1",
+        "m2"
+      ]
+    },
+    {
+      "e": "exec",
+      "n": 1
+    },
+    {
+      "e": "finish",
+      "n": 1,
+      "summary": "done"
+    },
+    {
+      "e": "exec",
+      "n": 2
+    },
+    {
+      "e": "finish",
+      "n": 2,
+      "summary": "done"
+    }
+  ],
+  "expect": {
+    "turn": "user",
+    "round": 2,
+    "executing": false,
+    "locked": true,
+    "closed": false,
+    "plan": "",
+    "threads": {
+      "t1": {
+        "l1": 10,
+        "l2": 14,
+        "resolved": false,
+        "messages": 1
+      },
+      "t2": {
+        "l1": 10,
+        "l2": 14,
+        "resolved": true,
+        "messages": 1
+      }
+    },
+    "pending": []
+  }
+}

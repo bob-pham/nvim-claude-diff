@@ -1,0 +1,60 @@
+{
+  "name": "Claude replies to, resolves and anchors nothing unknown",
+  "user": [
+    {
+      "e": "resolve",
+      "thread": "t9",
+      "resolved": true
+    },
+    {
+      "e": "comment",
+      "id": "m1",
+      "thread": "t1",
+      "root": "/w/repo",
+      "file": "src/app.ts",
+      "l1": 10,
+      "l2": 14,
+      "side": "new",
+      "text": "local x = 1",
+      "body": "body 1"
+    }
+  ],
+  "claude": [
+    {
+      "e": "attached",
+      "pid": 1,
+      "session": "s",
+      "cwd": "/w/repo"
+    },
+    {
+      "e": "reply",
+      "thread": "t9",
+      "body": "ok"
+    },
+    {
+      "e": "ack",
+      "ids": [
+        "m99"
+      ]
+    }
+  ],
+  "expect": {
+    "turn": "user",
+    "round": 0,
+    "executing": false,
+    "locked": true,
+    "closed": false,
+    "plan": "",
+    "threads": {
+      "t1": {
+        "l1": 10,
+        "l2": 14,
+        "resolved": false,
+        "messages": 1
+      }
+    },
+    "pending": [
+      "m1"
+    ]
+  }
+}

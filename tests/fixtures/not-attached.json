@@ -1,0 +1,37 @@
+{
+  "name": "a comment before any session attaches",
+  "user": [
+    {
+      "e": "comment",
+      "id": "m1",
+      "thread": "t1",
+      "root": "/w/repo",
+      "file": "src/app.ts",
+      "l1": 10,
+      "l2": 14,
+      "side": "new",
+      "text": "local x = 1",
+      "body": "body 1"
+    }
+  ],
+  "claude": [],
+  "expect": {
+    "turn": "user",
+    "round": 0,
+    "executing": false,
+    "locked": false,
+    "closed": false,
+    "plan": "",
+    "threads": {
+      "t1": {
+        "l1": 10,
+        "l2": 14,
+        "resolved": false,
+        "messages": 1
+      }
+    },
+    "pending": [
+      "m1"
+    ]
+  }
+}

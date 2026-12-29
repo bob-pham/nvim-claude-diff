@@ -1,0 +1,39 @@
+{
+  "name": "a new turn after taking one back",
+  "user": [
+    {
+      "e": "end",
+      "n": 1
+    },
+    {
+      "e": "take",
+      "n": 1
+    },
+    {
+      "e": "end",
+      "n": 2
+    }
+  ],
+  "claude": [
+    {
+      "e": "attached",
+      "pid": 1,
+      "session": "s",
+      "cwd": "/w/repo"
+    },
+    {
+      "e": "exec",
+      "n": 1
+    }
+  ],
+  "expect": {
+    "turn": "claude",
+    "round": 2,
+    "executing": false,
+    "locked": true,
+    "closed": false,
+    "plan": "",
+    "threads": {},
+    "pending": []
+  }
+}

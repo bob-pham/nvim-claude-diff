@@ -1,0 +1,79 @@
+{
+  "name": "end moves anchored lines and ignores unknown ids",
+  "user": [
+    {
+      "e": "comment",
+      "id": "m1",
+      "thread": "t1",
+      "root": "/w/repo",
+      "file": "src/app.ts",
+      "l1": 10,
+      "l2": 14,
+      "side": "new",
+      "text": "local x = 1",
+      "body": "body 1"
+    },
+    {
+      "e": "comment",
+      "id": "m2",
+      "thread": "t2",
+      "root": "/w/repo",
+      "file": "src/app.ts",
+      "l1": 10,
+      "l2": 14,
+      "side": "new",
+      "text": "local x = 1",
+      "body": "body 2"
+    },
+    {
+      "e": "end",
+      "n": 1,
+      "anchors": {
+        "t1": [
+          1,
+          5,
+          ""
+        ],
+        "t9": [
+          1,
+          1,
+          "x"
+        ]
+      }
+    }
+  ],
+  "claude": [
+    {
+      "e": "attached",
+      "pid": 1,
+      "session": "s",
+      "cwd": "/w/repo"
+    }
+  ],
+  "expect": {
+    "turn": "claude",
+    "round": 1,
+    "executing": false,
+    "locked": true,
+    "closed": false,
+    "plan": "",
+    "threads": {
+      "t1": {
+        "l1": 1,
+        "l2": 5,
+        "resolved": false,
+        "messages": 1
+      },
+      "t2": {
+        "l1": 10,
+        "l2": 14,
+        "resolved": false,
+        "messages": 1
+      }
+    },
+    "pending": [
+      "m1",
+      "m2"
+    ]
+  }
+}

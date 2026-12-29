@@ -1,0 +1,131 @@
+{
+  "name": "round 2: finished",
+  "user": [
+    {
+      "e": "comment",
+      "id": "m1",
+      "thread": "t1",
+      "root": "/w/repo",
+      "file": "src/app.ts",
+      "l1": 10,
+      "l2": 14,
+      "side": "new",
+      "text": "local x = 1",
+      "body": "body 1"
+    },
+    {
+      "e": "comment",
+      "id": "m2",
+      "thread": "t2",
+      "root": "/w/repo",
+      "file": "src/app.ts",
+      "l1": 30,
+      "l2": 30,
+      "side": "new",
+      "text": "local x = 1",
+      "body": "body 2"
+    },
+    {
+      "e": "end",
+      "n": 1
+    },
+    {
+      "e": "resolve",
+      "thread": "t1",
+      "resolved": true
+    },
+    {
+      "e": "reply",
+      "id": "m3",
+      "thread": "t2",
+      "body": "body 3",
+      "after": 0
+    },
+    {
+      "e": "end",
+      "n": 2
+    }
+  ],
+  "claude": [
+    {
+      "e": "attached",
+      "pid": 1,
+      "session": "s",
+      "cwd": "/w/repo"
+    },
+    {
+      "e": "ack",
+      "ids": [
+        "m1",
+        "m2"
+      ]
+    },
+    {
+      "e": "plan",
+      "text": "first"
+    },
+    {
+      "e": "exec",
+      "n": 1
+    },
+    {
+      "e": "reply",
+      "thread": "t1",
+      "body": "ok",
+      "done": true
+    },
+    {
+      "e": "finish",
+      "n": 1,
+      "summary": "done"
+    },
+    {
+      "e": "ack",
+      "ids": [
+        "m3"
+      ]
+    },
+    {
+      "e": "plan",
+      "text": "second"
+    },
+    {
+      "e": "exec",
+      "n": 2
+    },
+    {
+      "e": "reply",
+      "thread": "t2",
+      "body": "ok",
+      "done": true
+    },
+    {
+      "e": "finish",
+      "n": 2,
+      "summary": "done"
+    }
+  ],
+  "expect": {
+    "turn": "user",
+    "round": 2,
+    "executing": false,
+    "locked": true,
+    "closed": false,
+    "plan": "second",
+    "threads": {
+      "t1": {
+        "l1": 10,
+        "l2": 14,
+        "resolved": true,
+        "messages": 2
+      },
+      "t2": {
+        "l1": 30,
+        "l2": 30,
+        "resolved": false,
+        "messages": 3
+      }
+    },
+    "pending": []
+  }
+}

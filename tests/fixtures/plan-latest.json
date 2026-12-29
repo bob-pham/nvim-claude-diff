@@ -1,0 +1,28 @@
+{
+  "name": "the latest plan wins, and may be empty again",
+  "user": [],
+  "claude": [
+    {
+      "e": "plan",
+      "text": "a"
+    },
+    {
+      "e": "plan",
+      "text": "b"
+    },
+    {
+      "e": "plan",
+      "text": ""
+    }
+  ],
+  "expect": {
+    "turn": "user",
+    "round": 0,
+    "executing": false,
+    "locked": false,
+    "closed": false,
+    "plan": "",
+    "threads": {},
+    "pending": []
+  }
+}

@@ -1,0 +1,70 @@
+{
+  "name": "a reply moves anchored lines",
+  "user": [
+    {
+      "e": "comment",
+      "id": "m1",
+      "thread": "t1",
+      "root": "/w/repo",
+      "file": "src/app.ts",
+      "l1": 10,
+      "l2": 14,
+      "side": "new",
+      "text": "local x = 1",
+      "body": "body 1"
+    },
+    {
+      "e": "comment",
+      "id": "m2",
+      "thread": "t2",
+      "root": "/w/repo",
+      "file": "src/app.ts",
+      "l1": 10,
+      "l2": 14,
+      "side": "new",
+      "text": "local x = 1",
+      "body": "body 2"
+    },
+    {
+      "e": "reply",
+      "id": "m3",
+      "thread": "t1",
+      "body": "body 3",
+      "anchors": {
+        "t2": [
+          20,
+          24,
+          "x"
+        ]
+      }
+    }
+  ],
+  "claude": [],
+  "expect": {
+    "turn": "user",
+    "round": 0,
+    "executing": false,
+    "locked": false,
+    "closed": false,
+    "plan": "",
+    "threads": {
+      "t1": {
+        "l1": 10,
+        "l2": 14,
+        "resolved": false,
+        "messages": 2
+      },
+      "t2": {
+        "l1": 20,
+        "l2": 24,
+        "resolved": false,
+        "messages": 1
+      }
+    },
+    "pending": [
+      "m1",
+      "m2",
+      "m3"
+    ]
+  }
+}
