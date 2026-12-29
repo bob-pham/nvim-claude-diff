@@ -45,10 +45,6 @@
       ]
     },
     {
-      "e": "plan",
-      "text": "first"
-    },
-    {
       "e": "exec",
       "n": 1
     }
@@ -59,7 +55,6 @@
     "executing": true,
     "locked": false,
     "closed": false,
-    "plan": "first",
     "threads": {
       "t1": {
         "l1": 10,

@@ -18,8 +18,8 @@ CONTENTS                                             *claude-review-contents*
 1. INTRODUCTION                                               *claude-review*
 
 You comment on lines in a diffview.nvim diff. The comments go to the Claude
-Code session you already have running. Claude replies in threads and writes a
-plan, but it cannot edit the code until you end your turn.
+Code session you already have running. Claude replies in threads, but it cannot
+edit the code until you end your turn.
 
 There are two halves: this Neovim plugin and a Claude Code plugin named
 `nvim-review`, in `claude/`. You need both.
@@ -82,15 +82,38 @@ Check both halves with `:checkhealth claude-review`.
     Comment on the line or range. Without [text], a window opens for it:
     `:w` or <C-s> sends, `q` cancels.
 
+    For several lines, select them with `V` and `j` first. <Esc> then `q`
+    cancels.
+
                                                         *:ClaudeReviewThread*
 :ClaudeReviewThread [id]
     Open a thread, by default the one under the cursor. In the thread window:
-    `r` replies, `x` resolves or reopens, `q` closes. Only you resolve a
+    `r` replies, `x` resolves or reopens, `d` deletes, `q` closes. Only you resolve a
     thread.
 
                                                        *:ClaudeReviewThreads*
 :ClaudeReviewThreads
     List every thread in the quickfix window.
+
+                                                      *:ClaudeReviewResolve*
+:ClaudeReviewResolve [id]
+    Resolve a thread, or reopen it. By default the one under the cursor.
+
+                                                       *:ClaudeReviewDelete*
+:ClaudeReviewDelete [id]
+    Delete a thread, after asking. Claude is told not to act on it. During
+    Claude's turn the change may already be made.
+
+                                                       *:ClaudeReviewExpand*
+:ClaudeReviewExpand [id]
+    Expand or collapse a thread. Threads show in full under their lines;
+    resolved ones start collapsed. A file with threads is shown in full, with no
+    folds, so that both sides of the diff stay level.
+
+                                     *:ClaudeReviewNext* *:ClaudeReviewPrev*
+:ClaudeReviewNext
+:ClaudeReviewPrev
+    Go to the next or previous open thread, in any file, wrapping around.
 
                                                          *:ClaudeReviewFiles*
 :ClaudeReviewFiles[!]
@@ -108,7 +131,13 @@ Check both halves with `:checkhealth claude-review`.
 
                                                          *:ClaudeReviewClose*
 :ClaudeReviewClose
-    Close the review and let Claude edit.
+    Close the review and let Claude edit. During your turn it asks whether
+    Claude should do the work first and close afterwards.
+
+                                                              */review-done*
+/review-done
+    Typed in Claude Code: end your turn from that side. Files not saved in
+    Neovim are not included.
 
                                                              */unlock-review*
 /unlock-review
@@ -125,9 +154,19 @@ Default         Config name   Action ~
 <leader>vf      files         |:ClaudeReviewFiles|
 <leader>vd      done          |:ClaudeReviewDone|
 <leader>vq      close         |:ClaudeReviewClose|
+]t              next          |:ClaudeReviewNext|
+[t              prev          |:ClaudeReviewPrev|
+<leader>vx      resolve       |:ClaudeReviewResolve|
+<leader>vX      delete        |:ClaudeReviewDelete|
+<leader>vz      expand        |:ClaudeReviewExpand|
 
-`start` is global and is set by `setup()`. The others exist only in buffers of
-files under review.
+The <leader> keys are set by `setup()` and work in any buffer, unless you
+already use them for something else. `next` and `prev` exist only in the diff
+and the file list. After restarting Neovim, any review command picks up the
+saved review.
+
+The keys are listed under the file list. |]c| and |[c| move between changes,
+and <Tab> and <S-Tab> between files.
 
 Signs: `●` open, `◆` Claude replied last, `✓` resolved.
 
@@ -142,7 +181,7 @@ can still type in the Claude chat.
 
 Claude's turn ~
 |:ClaudeReviewDone| records the working tree and hands over. Review files are
-read-only in Neovim. Claude can edit once it starts carrying out the plan. The
+read-only in Neovim. Claude can edit once it starts its turn. The
 turn comes back when Claude says it is finished, or when its reply ends with no
 background agents still running. Comments you write while Claude is applying
 changes are sent afterwards.
@@ -187,6 +226,11 @@ Defaults: >lua
         files = '<leader>vf',
         done = '<leader>vd',
         close = '<leader>vq',
+        next = ']t',
+        prev = '[t',
+        resolve = '<leader>vx',
+        delete = '<leader>vX',
+        expand = '<leader>vz',
       },
       -- function(sessions, done), call done(session or nil)
       pick_session = nil,
@@ -194,7 +238,14 @@ Defaults: >lua
 <
                                                    *claude-review-highlights*
 Highlight groups: `ClaudeReviewOpen`, `ClaudeReviewReply`,
-`ClaudeReviewResolved`.
+`ClaudeReviewResolved`, and for thread blocks `ClaudeReviewBlock`,
+`ClaudeReviewBlockBorder`, `ClaudeReviewBlockUser` and
+`ClaudeReviewBlockClaude`.
+
+In the review diff the old side is red and the new side green. Set
+`ClaudeReviewDiffOld`, `ClaudeReviewDiffOldText`, `ClaudeReviewDiffNew` and
+`ClaudeReviewDiffNewText` to change the colours. The `Text` groups mark what
+changed within a line.
 
 ==============================================================================
 7. EVENTS                                              *claude-review-events*
@@ -238,6 +289,8 @@ reply(id, body)           Reply on a thread, reopening it if resolved.
 resolve(id, resolved?)    Resolve a thread, or reopen it with `false`.
                                                     *claude-review.thread()*
 thread(id?)               Open a thread, by default the one under the cursor.
+                                                      *claude-review.jump()*
+jump(step?)               Go to the next thread, or with `-1` the previous one.
                                                       *claude-review.done()*
 done()                    End your turn.
                                                       *claude-review.take()*
@@ -265,8 +318,7 @@ other.
 
 |:ClaudeReviewDone| also records a snapshot under `refs/claude-review/<id>` in
 each repository, without touching the index, stash or branches.
-|:ClaudeReviewClose| removes it. Claude's latest plan is copied to
-`$TMPDIR/claude-review/<id>/plan.md`.
+|:ClaudeReviewClose| removes it.
 
 A review survives restarting Neovim: run |:ClaudeReview| again. A running
 Claude session is still needed.

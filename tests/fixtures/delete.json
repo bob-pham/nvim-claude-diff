@@ -1,0 +1,94 @@
+{
+  "name": "deleting threads: Claude is told only about what it saw",
+  "user": [
+    {
+      "e": "comment",
+      "id": "m1",
+      "thread": "t1",
+      "root": "/w/repo",
+      "file": "src/app.ts",
+      "l1": 10,
+      "l2": 14,
+      "side": "new",
+      "text": "local x = 1",
+      "body": "body 1"
+    },
+    {
+      "e": "comment",
+      "id": "m2",
+      "thread": "t2",
+      "root": "/w/repo",
+      "file": "src/app.ts",
+      "l1": 10,
+      "l2": 14,
+      "side": "new",
+      "text": "local x = 1",
+      "body": "body 2"
+    },
+    {
+      "e": "delete",
+      "id": "m3",
+      "thread": "t1"
+    },
+    {
+      "e": "delete",
+      "id": "m4",
+      "thread": "t2"
+    },
+    {
+      "e": "comment",
+      "id": "m5",
+      "thread": "t5",
+      "root": "/w/repo",
+      "file": "src/app.ts",
+      "l1": 10,
+      "l2": 14,
+      "side": "new",
+      "text": "local x = 1",
+      "body": "body 5"
+    },
+    {
+      "e": "delete",
+      "id": "m6",
+      "thread": "t9"
+    }
+  ],
+  "claude": [
+    {
+      "e": "attached",
+      "pid": 1,
+      "session": "s",
+      "cwd": "/w/repo"
+    },
+    {
+      "e": "ack",
+      "ids": [
+        "m1"
+      ]
+    },
+    {
+      "e": "reply",
+      "thread": "t1",
+      "body": "ok"
+    }
+  ],
+  "expect": {
+    "turn": "user",
+    "round": 0,
+    "executing": false,
+    "locked": true,
+    "closed": false,
+    "threads": {
+      "t5": {
+        "l1": 10,
+        "l2": 14,
+        "resolved": false,
+        "messages": 1
+      }
+    },
+    "pending": [
+      "m3",
+      "m5"
+    ]
+  }
+}

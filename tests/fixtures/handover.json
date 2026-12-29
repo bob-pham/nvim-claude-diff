@@ -1,0 +1,25 @@
+{
+  "name": "handed over from Claude",
+  "user": [],
+  "claude": [
+    {
+      "e": "attached",
+      "pid": 1,
+      "session": "s",
+      "cwd": "/w/repo"
+    },
+    {
+      "e": "end",
+      "n": 1
+    }
+  ],
+  "expect": {
+    "turn": "claude",
+    "round": 1,
+    "executing": false,
+    "locked": true,
+    "closed": false,
+    "threads": {},
+    "pending": []
+  }
+}

@@ -61,10 +61,6 @@
       ]
     },
     {
-      "e": "plan",
-      "text": "first"
-    },
-    {
       "e": "exec",
       "n": 1
     },
@@ -84,10 +80,6 @@
       "ids": [
         "m3"
       ]
-    },
-    {
-      "e": "plan",
-      "text": "second"
     },
     {
       "e": "exec",
@@ -111,7 +103,6 @@
     "executing": false,
     "locked": true,
     "closed": false,
-    "plan": "second",
     "threads": {
       "t1": {
         "l1": 10,
