@@ -6,6 +6,8 @@ You comment on lines in a [diffview.nvim](https://github.com/sindrets/diffview.n
 Claude Code session you already have running. Claude replies in threads, but it cannot edit the code
 until you end your turn.
 
+![Commenting on a diff in Neovim, with the Claude Code session beside it receiving the comment, replying, then making the change](assets/demo.gif)
+
 It comes in two halves: a Neovim plugin, and a Claude Code plugin named `nvim-review` (in `claude/`). You need both.
 
 ## Requirements
