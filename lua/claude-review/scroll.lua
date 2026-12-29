@@ -90,13 +90,14 @@ function M.sync(from)
   placed[to] = { now.topline, now.topfill, now.leftcol }
 end
 
-local function set(win, bound)
+---With `native`, Neovim's own binding and folding; without it, ours.
+local function set(win, native)
   if vim.api.nvim_win_is_valid(win) then
-    vim.wo[win][0].scrollbind = bound
-    vim.wo[win][0].cursorbind = bound
-    vim.wo[win][0].foldenable = bound
+    vim.wo[win][0].scrollbind = native
+    vim.wo[win][0].cursorbind = native
+    vim.wo[win][0].foldenable = native
     -- A margin would move the facing window off its level: its cursor is wherever ours is.
-    vim.wo[win][0].scrolloff = bound and -1 or 0
+    vim.wo[win][0].scrolloff = native and -1 or 0
   end
 end
 

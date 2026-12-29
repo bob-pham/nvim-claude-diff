@@ -1,5 +1,5 @@
 -- A test runner with no dependencies: nvim --headless -u NONE -l tests/run.lua
--- Neovim is only the Lua interpreter here; no plugin, buffers or UI are loaded.
+-- No plugins are loaded. Most suites use Neovim only as the Lua interpreter; view_test opens windows.
 local root = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
 package.path = ('%s/lua/?.lua;%s/lua/?/init.lua;%s'):format(root, root, package.path)
 
@@ -72,7 +72,7 @@ for _, name in ipairs(names) do
   file:close()
 end
 
-for _, suite in ipairs { 'core_test', 'store_test' } do
+for _, suite in ipairs { 'core_test', 'store_test', 'view_test' } do
   local ok, err = pcall(function()
     dofile(('%s/tests/%s.lua'):format(root, suite))(t)
   end)

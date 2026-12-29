@@ -40,6 +40,10 @@ local function append(event)
   store.append(review.id, event)
 end
 
+local function save_seen()
+  store.write_json(path_of 'seen', review.seen)
+end
+
 ---Buffers showing files under review.
 local function buffers()
   return vim.iter(vim.api.nvim_list_bufs()):filter(function(buf)
@@ -51,25 +55,28 @@ local function buffers()
   end)
 end
 
+-- action -> { modes, rhs, desc }. `diff_only` ones are not mapped globally.
+local actions = {
+  comment = { { 'n', 'x' }, ':ClaudeReviewComment<cr>', 'Comment for Claude' },
+  thread = { { 'n' }, '<cmd>ClaudeReviewThread<cr>', 'Open review thread' },
+  threads = { { 'n' }, '<cmd>ClaudeReviewThreads<cr>', 'List review threads' },
+  files = { { 'n' }, '<cmd>ClaudeReviewFiles<cr>', 'Review another file' },
+  done = { { 'n' }, '<cmd>ClaudeReviewDone<cr>', 'End your review turn' },
+  close = { { 'n' }, '<cmd>ClaudeReviewClose<cr>', 'Close the review' },
+  next = { { 'n' }, '<cmd>ClaudeReviewNext<cr>', 'Next review thread', diff_only = true },
+  prev = { { 'n' }, '<cmd>ClaudeReviewPrev<cr>', 'Previous review thread', diff_only = true },
+  resolve = { { 'n' }, '<cmd>ClaudeReviewResolve<cr>', 'Resolve or reopen thread' },
+  delete = { { 'n' }, '<cmd>ClaudeReviewDelete<cr>', 'Delete thread' },
+  expand = { { 'n' }, '<cmd>ClaudeReviewExpand<cr>', 'Expand or collapse thread' },
+}
+
 ---@param only? string[] Map just these actions
 local function map_keys(buf, only)
   if mapped[buf] then
     return
   end
   mapped[buf] = {}
-  for action, spec in pairs {
-    comment = { { 'n', 'x' }, ':ClaudeReviewComment<cr>', 'Comment for Claude' },
-    thread = { 'n', '<cmd>ClaudeReviewThread<cr>', 'Open review thread' },
-    threads = { 'n', '<cmd>ClaudeReviewThreads<cr>', 'List review threads' },
-    files = { 'n', '<cmd>ClaudeReviewFiles<cr>', 'Review another file' },
-    done = { 'n', '<cmd>ClaudeReviewDone<cr>', 'End your review turn' },
-    close = { 'n', '<cmd>ClaudeReviewClose<cr>', 'Close the review' },
-    next = { 'n', '<cmd>ClaudeReviewNext<cr>', 'Next review thread' },
-    prev = { 'n', '<cmd>ClaudeReviewPrev<cr>', 'Previous review thread' },
-    resolve = { 'n', '<cmd>ClaudeReviewResolve<cr>', 'Resolve or reopen thread' },
-    delete = { 'n', '<cmd>ClaudeReviewDelete<cr>', 'Delete thread' },
-    expand = { 'n', '<cmd>ClaudeReviewExpand<cr>', 'Expand or collapse thread' },
-  } do
+  for action, spec in pairs(actions) do
     local lhs = (not only or vim.list_contains(only, action)) and config.options.keys[action]
     if lhs then
       vim.keymap.set(spec[1], lhs, spec[2], { buffer = buf, silent = true, desc = spec[3] })
@@ -228,6 +235,12 @@ local function ring(bell)
   end)
 end
 
+---Tells Claude's side about what was just logged, and shows it here.
+local function changed()
+  ring { type = 'sync' }
+  sync()
+end
+
 function show_attached()
   local id = review.id
   review.wants_show = false
@@ -248,7 +261,7 @@ function show_attached()
     local plan = session.plan(attached or review.state.attached)
     if plan and opened and not review.seen.plan then
       review.seen.plan = 1
-      store.write_json(path_of 'seen', review.seen)
+      save_seen()
       view.open_plan(plan)
     elseif plan then
       view.plan_path = vim.uv.fs_realpath(plan)
@@ -396,46 +409,42 @@ local function anchors()
 end
 
 ---Adds a comment. Without `body`, asks for it.
-function M.comment(l1, l2, body, buf)
-  buf = buf or vim.api.nvim_get_current_buf()
-  if not review then
-    return with_review(function()
-      M.comment(l1, l2, body, buf)
-    end, true)
-  end
-  local root, file, side = view.locate(buf)
-  if not root then
-    return notify('this file is not part of the review.', vim.log.levels.WARN)
-  end
-  l1, l2 = math.min(l1, l2), math.max(l1, l2)
-  local text = vim.api.nvim_buf_get_lines(buf, l1 - 1, l1, false)[1]
-  local function send(typed)
-    local clean = core.clean(typed)
-    if not (clean and review) then
-      return
+function M.comment(l1, l2, body)
+  local buf = vim.api.nvim_get_current_buf()
+  with_review(function()
+    local root, file, side = view.locate(buf)
+    if not root then
+      return notify('this file is not part of the review.', vim.log.levels.WARN)
     end
-    local _, state = store.load(review.id)
-    local id, thread = core.next_ids(state)
-    append {
-      e = 'comment',
-      id = id,
-      thread = thread,
-      root = root,
-      file = file,
-      l1 = l1,
-      l2 = l2,
-      side = side,
-      text = text,
-      body = clean,
-      anchors = anchors(),
-    }
-    ring { type = 'sync' }
-    sync()
-  end
-  if body then
-    return send(body)
-  end
-  threads.input(('%s:%d%s'):format(vim.fs.basename(file), l1, l2 > l1 and '-' .. l2 or ''), send)
+    l1, l2 = math.min(l1, l2), math.max(l1, l2)
+    local text = vim.api.nvim_buf_get_lines(buf, l1 - 1, l1, false)[1]
+    local function send(typed)
+      local clean = core.clean(typed)
+      if not (clean and review) then
+        return
+      end
+      local _, state = store.load(review.id)
+      local id, thread = core.next_ids(state)
+      append {
+        e = 'comment',
+        id = id,
+        thread = thread,
+        root = root,
+        file = file,
+        l1 = l1,
+        l2 = l2,
+        side = side,
+        text = text,
+        body = clean,
+        anchors = anchors(),
+      }
+      changed()
+    end
+    if body then
+      return send(body)
+    end
+    threads.input(('%s:%d%s'):format(vim.fs.basename(file), l1, l2 > l1 and '-' .. l2 or ''), send)
+  end, true)
 end
 
 function M.reply(id, body)
@@ -459,8 +468,7 @@ function M.reply(id, body)
     after = thread.replies or 0,
     anchors = anchors(),
   }
-  ring { type = 'sync' }
-  sync()
+  changed()
 end
 
 function M.resolve(id, resolved)
@@ -471,21 +479,18 @@ function M.resolve(id, resolved)
 end
 
 ---Runs `fn` on a thread: the one with `id`, or the one under the cursor.
-local function on_thread(id, fn, buf, line)
-  buf, line = buf or vim.api.nvim_get_current_buf(), line or vim.fn.line '.'
-  if not review then
-    return with_review(function()
-      on_thread(id, fn, buf, line)
-    end, true)
-  end
-  if not id then
-    threads.draw(buf, review.state)
-  end
-  local thread = id and review.state.threads[id] or threads.at(buf, line, review.state)
-  if not thread then
-    return notify(id and 'no thread ' .. id or 'no thread here.')
-  end
-  fn(thread)
+local function on_thread(id, fn)
+  local buf, line = vim.api.nvim_get_current_buf(), vim.fn.line '.'
+  with_review(function()
+    if not id then
+      threads.draw(buf, review.state)
+    end
+    local thread = id and review.state.threads[id] or threads.at(buf, line, review.state)
+    if not thread then
+      return notify(id and 'no thread ' .. id or 'no thread here.')
+    end
+    fn(thread)
+  end, true)
 end
 
 ---Deletes a thread, after asking. Claude is told not to act on it.
@@ -500,8 +505,7 @@ function M.delete(id)
     end
     local _, state = store.load(review.id)
     append { e = 'delete', id = core.next_ids(state), thread = thread.id, anchors = anchors() }
-    ring { type = 'sync' }
-    sync()
+    changed()
   end)
 end
 
@@ -525,7 +529,7 @@ function M.thread(id)
   on_thread(id, function(thread)
     if unread(thread) then
       review.seen[thread.id] = thread.replies
-      store.write_json(path_of 'seen', review.seen)
+      save_seen()
       vim.cmd.redrawstatus()
     end
     threads.show(thread, {
@@ -535,7 +539,7 @@ function M.thread(id)
         end)
       end,
       resolve = function()
-        M.resolve(thread.id, not review.state.threads[thread.id].resolved)
+        M.toggle_resolved(thread.id)
       end,
       delete = function()
         M.delete(thread.id)
@@ -546,130 +550,117 @@ end
 
 ---Lists every thread in the quickfix window.
 function M.threads()
-  if not review then
-    return with_review(M.threads, true)
-  end
-  local items = {}
-  for _, id in ipairs(review.state.order) do
-    local thread = review.state.threads[id]
-    items[#items + 1] = {
-      filename = thread.root == '' and thread.file or thread.root .. '/' .. thread.file,
-      lnum = thread.l1,
-      end_lnum = thread.l2,
-      text = ('[%s %s%s] %s'):format(id, core.kind(thread), unread(thread) and ', new' or '', core.summary(thread)),
-    }
-  end
-  vim.fn.setqflist({}, ' ', { title = 'Claude review', items = items })
-  vim.cmd.copen()
+  with_review(function()
+    local items = {}
+    for _, id in ipairs(review.state.order) do
+      local thread = review.state.threads[id]
+      items[#items + 1] = {
+        filename = core.path(thread),
+        lnum = thread.l1,
+        end_lnum = thread.l2,
+        text = ('[%s %s%s] %s'):format(id, core.kind(thread), unread(thread) and ', new' or '', core.summary(thread)),
+      }
+    end
+    vim.fn.setqflist({}, ' ', { title = 'Claude review', items = items })
+    vim.cmd.copen()
+  end, true)
 end
 
 ---Jumps to the next thread, or with `step` -1 to the previous one.
 function M.jump(step)
-  if not review then
-    return with_review(function()
-      M.jump(step)
-    end, true)
-  end
-  if not nav.step(review.state, review.meta.roots, step or 1) then
-    notify 'there are no open threads.'
-  end
+  with_review(function()
+    if not nav.step(review.state, review.meta.roots, step or 1) then
+      notify 'there are no open threads.'
+    end
+  end, true)
 end
 
 ---Adds an unchanged file to the diff, or with `all`, toggles showing every tracked file.
 function M.files(all)
-  if not review then
-    return with_review(function()
-      M.files(all)
-    end, true)
-  end
-  git.async(function()
-    if all then
+  with_review(function()
+    git.async(function()
+      if all then
+        for _, root in ipairs(review.meta.roots) do
+          if view.repos[root.path] then
+            view.add(root.path)
+          end
+        end
+        return
+      end
+      local items = {}
       for _, root in ipairs(review.meta.roots) do
-        if view.repos[root.path] then
-          view.add(root.path)
+        for _, path in ipairs(view.repos[root.path] and git.tracked(root.path) or {}) do
+          items[#items + 1] = { root = root.path, path = path }
         end
       end
-      return
-    end
-    local items = {}
-    for _, root in ipairs(review.meta.roots) do
-      for _, path in ipairs(view.repos[root.path] and git.tracked(root.path) or {}) do
-        items[#items + 1] = { root = root.path, path = path }
-      end
-    end
-    vim.ui.select(items, {
-      prompt = 'Add to review',
-      format_item = function(item)
-        return #review.meta.roots > 1 and vim.fs.basename(item.root) .. '/' .. item.path or item.path
-      end,
-    }, function(item)
-      if item then
-        git.async(function()
-          view.add(item.root, { item.path })
-        end)
-      end
+      vim.ui.select(items, {
+        prompt = 'Add to review',
+        format_item = function(item)
+          return #review.meta.roots > 1 and vim.fs.basename(item.root) .. '/' .. item.path or item.path
+        end,
+      }, function(item)
+        if item then
+          git.async(function()
+            view.add(item.root, { item.path })
+          end)
+        end
+      end)
     end)
-  end)
+  end, true)
 end
 
 ---Hands over to Claude.
 ---@param closing? boolean Close the review once Claude has finished
 function M.done(closing)
-  if not review then
-    return with_review(function()
-      M.done(closing)
-    end, true)
-  end
-  if review.state.turn == 'claude' then
-    return notify "it is already Claude's turn."
-  end
-  local unsaved = buffers()
-    :filter(function(buf)
-      return vim.bo[buf].modified
-    end)
-    :totable()
-  if #unsaved > 0 then
-    local question = ('%d file(s) under review have unsaved changes.'):format(#unsaved)
-    if vim.fn.confirm(question, '&Save and end turn\n&Cancel', 1) ~= 1 then
-      return
+  with_review(function()
+    if review.state.turn == 'claude' then
+      return notify "it is already Claude's turn."
     end
-    for _, buf in ipairs(unsaved) do
-      vim.api.nvim_buf_call(buf, function()
-        vim.cmd.write()
+    local unsaved = buffers()
+      :filter(function(buf)
+        return vim.bo[buf].modified
       end)
+      :totable()
+    if #unsaved > 0 then
+      local question = ('%d file(s) under review have unsaved changes.'):format(#unsaved)
+      if vim.fn.confirm(question, '&Save and end turn\n&Cancel', 1) ~= 1 then
+        return
+      end
+      for _, buf in ipairs(unsaved) do
+        vim.api.nvim_buf_call(buf, function()
+          vim.cmd.write()
+        end)
+      end
     end
-  end
-  git.async(function()
-    for _, root in ipairs(review.meta.roots) do
-      review.snapshots[root.path] = git.snapshot(root.path, review.id)
-    end
-    store.write_json(path_of 'snapshots', review.snapshots)
-    review.seen.closing = closing and review.state.round + 1 or nil
-    store.write_json(path_of 'seen', review.seen)
-    append { e = 'end', n = review.state.round + 1, anchors = anchors() }
-    ring { type = 'end' }
-    sync()
-    notify "Claude's turn."
-  end)
+    git.async(function()
+      for _, root in ipairs(review.meta.roots) do
+        review.snapshots[root.path] = git.snapshot(root.path, review.id)
+      end
+      store.write_json(path_of 'snapshots', review.snapshots)
+      review.seen.closing = closing and review.state.round + 1 or nil
+      save_seen()
+      append { e = 'end', n = review.state.round + 1, anchors = anchors() }
+      ring { type = 'end' }
+      sync()
+      notify "Claude's turn."
+    end)
+  end, true)
 end
 
 ---Takes the turn back without waiting for Claude to finish.
 function M.take()
-  if not review then
-    return with_review(M.take)
-  end
-  if review.state.turn == 'user' then
-    return notify 'it is already your turn.'
-  end
-  review.seen.closing = nil
-  store.write_json(path_of 'seen', review.seen)
-  append { e = 'take', n = review.state.round }
-  ring { type = 'sync' }
-  sync()
+  with_review(function()
+    if review.state.turn == 'user' then
+      return notify 'it is already your turn.'
+    end
+    review.seen.closing = nil
+    save_seen()
+    append { e = 'take', n = review.state.round }
+    changed()
+  end)
 end
 
----Ends the review and lets Claude edit freely.
----Closes the review at once.
+---Closes the review at once, and lets Claude edit freely.
 function close_now()
   local current = review
   store.close(current.id)
@@ -686,22 +677,21 @@ end
 
 ---Closes the review. During your turn, offers to let Claude do the work first.
 function M.close()
-  if not review then
-    return with_review(M.close)
-  end
-  if review.state.turn == 'user' and is_attached() then
-    local choice = vim.fn.confirm(
-      'Close the review. Should Claude do the work you asked for first?',
-      '&Finish, then close\n&Close now\nCa&ncel',
-      1
-    )
-    if choice == 1 then
-      return M.done(true)
-    elseif choice ~= 2 then
-      return
+  with_review(function()
+    if review.state.turn == 'user' and is_attached() then
+      local choice = vim.fn.confirm(
+        'Close the review. Should Claude do the work you asked for first?',
+        '&Finish, then close\n&Close now\nCa&ncel',
+        1
+      )
+      if choice == 1 then
+        return M.done(true)
+      elseif choice ~= 2 then
+        return
+      end
     end
-  end
-  close_now()
+    close_now()
+  end)
 end
 
 ---A snapshot for other plugins: { id, turn, round, threads, unread }, or nil.
@@ -738,18 +728,8 @@ function M.setup(opts)
   if config.options.keys.start then
     vim.keymap.set('n', config.options.keys.start, '<cmd>ClaudeReview<cr>', { desc = "Review Claude's changes" })
   end
-  for action, spec in pairs {
-    comment = { { 'n', 'x' }, ':ClaudeReviewComment<cr>', 'Comment for Claude' },
-    thread = { { 'n' }, '<cmd>ClaudeReviewThread<cr>', 'Open review thread' },
-    threads = { { 'n' }, '<cmd>ClaudeReviewThreads<cr>', 'List review threads' },
-    files = { { 'n' }, '<cmd>ClaudeReviewFiles<cr>', 'Review another file' },
-    done = { { 'n' }, '<cmd>ClaudeReviewDone<cr>', 'End your review turn' },
-    close = { { 'n' }, '<cmd>ClaudeReviewClose<cr>', 'Close the review' },
-    resolve = { { 'n' }, '<cmd>ClaudeReviewResolve<cr>', 'Resolve or reopen thread' },
-    delete = { { 'n' }, '<cmd>ClaudeReviewDelete<cr>', 'Delete thread' },
-    expand = { { 'n' }, '<cmd>ClaudeReviewExpand<cr>', 'Expand or collapse thread' },
-  } do
-    local lhs = config.options.keys[action]
+  for action, spec in pairs(actions) do
+    local lhs = not spec.diff_only and config.options.keys[action]
     for _, mode in ipairs(lhs and spec[1] or {}) do
       if vim.fn.maparg(lhs, mode) == '' then
         vim.keymap.set(mode, lhs, spec[2], { silent = true, desc = spec[3] })
@@ -787,8 +767,8 @@ vim.api.nvim_create_autocmd('BufWritePost', {
 local redraw_timer = assert(vim.uv.new_timer())
 vim.api.nvim_create_autocmd({ 'WinResized', 'TextChanged', 'InsertLeave' }, {
   group = group,
-  callback = function()
-    if review then
+  callback = function(args)
+    if review and (args.event == 'WinResized' or view.locate(args.buf)) then
       redraw_timer:start(40, 0, vim.schedule_wrap(draw))
     end
   end,
@@ -806,7 +786,7 @@ vim.api.nvim_create_autocmd('User', {
       if not (review and vim.api.nvim_buf_is_valid(buf)) then
         return
       end
-      local root, path, side = view.locate(buf)
+      local root, _, side = view.locate(buf)
       if root then
         if view.wants_focus and side == 'new' and vim.api.nvim_win_is_valid(win) then
           view.wants_focus = false
@@ -816,9 +796,7 @@ vim.api.nvim_create_autocmd('User', {
         threads.draw(buf, review.state)
         if vim.api.nvim_win_is_valid(win) then
           view.paint(win, side)
-          if view.is_unchanged(root, path) then
-            vim.wo[win].foldenable = false -- otherwise an unchanged file is one closed fold
-          end
+          view.unfold_unchanged(win)
         end
       end
     end)

@@ -163,8 +163,8 @@ export function fold(user: UserEvent[], claude: ClaudeEvent[]): State {
   const executing = turn === 'claude' && executed.has(round)
   return {
     attached, round, turn, executing, closed, threads, deleted,
-    // The lock holds until the execute prompt starts, so the planning turn
-    // still running when the user hands over cannot edit early.
+    // The lock holds until the execute prompt starts, so a reply still being
+    // written when the user hands over cannot edit early.
     locked: attached !== undefined && !closed && !executing,
     pending: sent.filter(m => !acked.has(m.id) && (m.isDeletion ? isKnown.has(m.id) : !isGone.has(m.thread))),
   }
@@ -187,8 +187,8 @@ const indent = (body: string) => body.replaceAll('\n', '\n    ')
 const deletionText = (t: Thread, cwd: string) =>
   `[${t.id}] ${location(t, cwd)} (deleted) : do not implement it. It began: ${indent(t.messages[0]?.body ?? '')}`
 
-export function commentText(state: State, cwd: string): string {
-  return state.pending
+export function commentText(state: State, cwd: string, pending = state.pending): string {
+  return pending
     .map(m => {
       const gone = m.isDeletion ? state.deleted.find(d => d.id === m.id) : undefined
       if (gone) return deletionText(gone.thread, cwd)
@@ -211,8 +211,8 @@ export const BRIEF =
 
 export function execText(id: string, state: State, cwd: string): string {
   const parts = [`${execMarker(id, state.round)} Edits are unlocked: make the changes and reply on those threads.`]
-  const fresh = { ...state, pending: state.pending.filter(m => !m.isDeletion) }
-  if (fresh.pending.length) parts.push(commentText(fresh, cwd))
+  const fresh = state.pending.filter(m => !m.isDeletion)
+  if (fresh.length) parts.push(commentText(state, cwd, fresh))
   const open = [...state.threads.values()].filter(t => !t.resolved)
   if (open.length) parts.push(`Open: ${open.map(t => t.id).join(' ')}`)
   const gone = state.deleted.filter(d => d.known).map(d => deletionText(d.thread, cwd))

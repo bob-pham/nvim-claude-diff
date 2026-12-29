@@ -1,4 +1,5 @@
 -- Jumping from thread to thread, across files and repositories.
+local core = require 'claude-review.core'
 local threads = require 'claude-review.threads'
 local view = require 'claude-review.view'
 local M = {}
@@ -53,8 +54,8 @@ end
 
 local function show(thread)
   local repo = view.repos[thread.root]
-  local diff = repo and view.is_open() and repo.view
-  if diff and vim.api.nvim_tabpage_is_valid(diff.tabpage) then
+  local diff = repo and view.is_repo_open(repo) and repo.view
+  if diff then
     for _, entry in diff.files:iter() do
       if entry.path == thread.file then
         vim.api.nvim_set_current_tabpage(diff.tabpage)
@@ -73,10 +74,12 @@ local function show(thread)
     end
   end
   -- The plan, or a file that is no longer in the diff
-  local path = thread.root == '' and thread.file or thread.root .. '/' .. thread.file
+  local path = core.path(thread)
   local buf = vim.fn.bufadd(path)
   local win = vim.fn.win_findbuf(buf)[1]
-  if not win then
+  if not win and thread.root == '' then
+    win = view.split_plan(path)
+  elseif not win then
     vim.cmd.split(vim.fn.fnameescape(path))
     win = vim.api.nvim_get_current_win()
     vim.wo[win].diff = false

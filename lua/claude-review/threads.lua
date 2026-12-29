@@ -45,9 +45,18 @@ local function live(buf, id)
   end
 end
 
+---A thread's first and last line in this buffer: where its mark is now, or else found by its text.
+local function span(buf, thread)
+  local l1, l2 = live(buf, thread.id)
+  if l1 then
+    return l1, l2
+  end
+  return core.relocate(vim.api.nvim_buf_get_lines(buf, 0, -1, false), thread)
+end
+
 ---The line a thread starts on in this buffer.
 function M.line(buf, thread)
-  return live(buf, thread.id) or (core.relocate(vim.api.nvim_buf_get_lines(buf, 0, -1, false), thread))
+  return (span(buf, thread))
 end
 
 ---Forgets where marks sat, so the next draw finds each thread by its text.
@@ -112,9 +121,7 @@ local function block(thread, width)
     if i > 1 then
       add('', 'ClaudeReviewBlock')
     end
-    local claude = message.by == 'claude'
-    local who = (claude and 'Claude' or 'You') .. (message.done and ' (done)' or '')
-    add(who, claude and 'ClaudeReviewBlockClaude' or 'ClaudeReviewBlockUser')
+    add(core.speaker(message), message.by == 'claude' and 'ClaudeReviewBlockClaude' or 'ClaudeReviewBlockUser')
     for _, line in ipairs(wrap(message.body, width - 4)) do
       add('  ' .. line, 'ClaudeReviewBlock')
     end
@@ -136,10 +143,7 @@ local function mark(buf, state)
   for _, id in ipairs(root and state.order or {}) do
     local thread = state.threads[id]
     if thread.root == root and thread.file == file and thread.side == side then
-      local l1, l2 = live(buf, id)
-      if not l1 then
-        l1, l2 = core.relocate(vim.api.nvim_buf_get_lines(buf, 0, -1, false), thread)
-      end
+      local l1, l2 = span(buf, thread)
       placed[#placed + 1] = { thread = thread, l1 = l1, l2 = l2 }
     end
   end
@@ -178,7 +182,7 @@ function M.draw(buf, state)
   local placed = mark(buf, state)
   local theirs = other and mark(other, state) or {}
   local hunks = {}
-  if other then
+  if other and #placed + #theirs > 0 then -- only blocks need it, and it reads both files
     local function text(b)
       return table.concat(vim.api.nvim_buf_get_lines(b, 0, -1, false), '\n') .. '\n'
     end
@@ -189,8 +193,9 @@ function M.draw(buf, state)
     hunks = (vim.text.diff or vim.diff)(text(old), text(new), { result_type = 'indices' })
   end
   local function add(from, from_side, to, list)
+    local width = text_width(from)
     for _, place in ipairs(list) do
-      local lines = block(place.thread, text_width(from))
+      local lines = block(place.thread, width)
       hang(from, place.l2, lines)
       if to then
         local blank = {}
@@ -211,7 +216,9 @@ function M.draw(buf, state)
   elseif #placed + #theirs > 0 then
     scroll.bind(old, new, hunks)
   else
-    scroll.unbind(old, new)
+    scroll.unbind(old, new) -- turns folding back on
+    view.unfold_unchanged(old)
+    view.unfold_unchanged(new)
   end
 end
 
@@ -356,18 +363,12 @@ function M.show(thread, on)
     vim.keymap.set('n', key, fn, { buffer = buf, nowait = true })
   end
   map('q', '<cmd>close<cr>')
-  map('r', function()
-    vim.api.nvim_win_close(float.win, true)
-    on.reply(thread)
-  end)
-  map('x', function()
-    vim.api.nvim_win_close(float.win, true)
-    on.resolve(thread)
-  end)
-  map('d', function()
-    vim.api.nvim_win_close(float.win, true)
-    on.delete(thread)
-  end)
+  for key, fn in pairs { r = on.reply, x = on.resolve, d = on.delete } do
+    map(key, function()
+      vim.api.nvim_win_close(float.win, true)
+      fn(thread)
+    end)
+  end
 end
 
 return M

@@ -147,7 +147,7 @@ async function deliver($: Dollar, id: string) {
   } finally {
     isSending = false
   }
-  // Something may have arrived while this waited for the session to be idle.
+  // Something may have arrived while the prompt was being sent.
   schedule($, id)
 }
 
@@ -430,6 +430,7 @@ export const register: Register = on => {
           events.push({ e: 'reply', thread, body: clean(body), ...(done ? { done: true } : {}) })
         }
         if (events.length === 0) return { deny: 'Nothing posted: no replies.' }
+        // One at a time: the engine does not load a module that spreads into a call taking `$`.
         for (const event of events) await append($, meta.id, event)
         return { result: 'Posted.' }
       }

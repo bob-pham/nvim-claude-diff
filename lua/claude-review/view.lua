@@ -43,6 +43,18 @@ local function is_open(repo)
   return repo.view and repo.view.tabpage and vim.api.nvim_tabpage_is_valid(repo.view.tabpage)
 end
 
+M.is_repo_open = is_open
+
+---The old and new buffers a repository's open diff shows, and its layout.
+local function shown(repo)
+  local layout = is_open(repo) and repo.view.cur_layout
+  if not layout then
+    return
+  end
+  local a, b = layout.a and layout.a.file, layout.b and layout.b.file
+  return a and a.bufnr, b and b.bufnr, layout
+end
+
 function M.is_open()
   return vim.iter(vim.tbl_values(M.repos)):any(is_open)
 end
@@ -216,16 +228,16 @@ end
 ---The buffer facing `buf` in an open diff, and which side `buf` is, or nil.
 function M.partner(buf)
   for _, repo in pairs(M.repos) do
-    local layout = is_open(repo) and repo.view.cur_layout
-    local a = layout and layout.a and layout.a.file and layout.a.file.bufnr
-    local b = layout and layout.b and layout.b.file and layout.b.file.bufnr
+    local a, b = shown(repo)
     if a and b and (buf == a or buf == b) then
-      local other = buf == a and b or a
-      local null = vim.api.nvim_buf_is_loaded(other) and vim.api.nvim_buf_get_name(other):find 'diffview://null'
-      if vim.api.nvim_buf_is_loaded(other) and not null then
-        return other, buf == a and 'old' or 'new'
+      local other, side = b, 'old'
+      if buf ~= a then
+        other, side = a, 'new'
       end
-      return nil, buf == a and 'old' or 'new'
+      if vim.api.nvim_buf_is_loaded(other) and not vim.api.nvim_buf_get_name(other):find 'diffview://null' then
+        return other, side
+      end
+      return nil, side
     end
   end
 end
@@ -233,11 +245,11 @@ end
 ---The old and new windows of the open diff showing `buf`.
 function M.windows(buf)
   for _, repo in pairs(M.repos) do
-    local layout = is_open(repo) and repo.view.cur_layout
-    local a, b = layout and layout.a, layout and layout.b
-    if a and b and a.file and b.file and (a.file.bufnr == buf or b.file.bufnr == buf) then
-      if a.id and b.id and vim.api.nvim_win_is_valid(a.id) and vim.api.nvim_win_is_valid(b.id) then
-        return a.id, b.id
+    local a, b, layout = shown(repo)
+    if a and b and (buf == a or buf == b) then
+      local old, new = layout.a.id, layout.b.id
+      if old and new and vim.api.nvim_win_is_valid(old) and vim.api.nvim_win_is_valid(new) then
+        return old, new
       end
     end
   end
@@ -246,8 +258,8 @@ end
 ---Which file a buffer shows: root, path and side ('new' or 'old'), or nil.
 function M.locate(buf)
   for root, repo in pairs(M.repos) do
-    local layout = is_open(repo) and repo.view.cur_layout
-    if layout and layout.a and layout.a.file and layout.a.file.bufnr == buf then
+    local a, _, layout = shown(repo)
+    if a == buf then
       return root, repo.view.cur_entry and repo.view.cur_entry.path or layout.a.file.path, 'old'
     end
   end
@@ -276,15 +288,29 @@ function M.is_unchanged(root, path)
   end)
 end
 
+---Turns folding off in a window showing an unchanged file, which would otherwise be one closed fold.
+function M.unfold_unchanged(win)
+  local root, path = M.locate(vim.api.nvim_win_get_buf(win))
+  if root and M.is_unchanged(root, path) then
+    vim.wo[win].foldenable = false
+  end
+end
+
+---Opens the plan along the bottom and leaves the cursor in it. Returns its window.
+function M.split_plan(path)
+  vim.cmd(('botright %dsplit %s'):format(config.options.plan.height, vim.fn.fnameescape(path)))
+  vim.wo.winfixheight = true
+  vim.wo.diff = false
+  return vim.api.nvim_get_current_win()
+end
+
 function M.open_plan(path)
   M.plan_path = vim.uv.fs_realpath(path) or path
   if not config.options.plan.enabled then
     return
   end
   local back = vim.api.nvim_get_current_win()
-  vim.cmd(('botright %dsplit %s'):format(config.options.plan.height, vim.fn.fnameescape(M.plan_path)))
-  vim.wo.winfixheight = true
-  vim.wo.diff = false
+  M.split_plan(M.plan_path)
   vim.api.nvim_set_current_win(back)
 end
 

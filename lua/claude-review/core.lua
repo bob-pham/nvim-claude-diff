@@ -120,7 +120,8 @@ function M.fold(user, claude)
     end
   end
 
-  -- A deletion only needs telling when Claude has seen something of the thread.
+  -- A deletion only needs telling when Claude has seen something of the thread. Only core.ts delivers
+  -- it; `known` and `sent` are here so the shared fixtures can check both sides agree.
   for _, gone in ipairs(state.deleted) do
     gone.known = answered[gone.thread.id] == true
     for _, message in ipairs(gone.thread.messages) do
@@ -145,6 +146,16 @@ function M.kind(thread)
     return 'resolved'
   end
   return thread.messages[#thread.messages].by == 'claude' and 'reply' or 'open'
+end
+
+---A thread's file as an absolute path. The plan has an empty root and is absolute already.
+function M.path(thread)
+  return thread.root == '' and thread.file or thread.root .. '/' .. thread.file
+end
+
+---Who wrote a message, as shown above it.
+function M.speaker(message)
+  return (message.by == 'claude' and 'Claude' or 'You') .. (message.done and ' (done)' or '')
 end
 
 ---Shortens to `limit` characters without cutting one in half.
@@ -215,7 +226,7 @@ function M.transcript(thread)
     if i > 1 then
       lines[#lines + 1] = ''
     end
-    lines[#lines + 1] = (message.by == 'claude' and '### Claude' or '### You') .. (message.done and ' (done)' or '')
+    lines[#lines + 1] = '### ' .. M.speaker(message)
     for line in (message.body .. '\n'):gmatch '([^\n]*)\n' do
       lines[#lines + 1] = line
     end
