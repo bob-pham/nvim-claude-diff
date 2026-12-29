@@ -24,7 +24,7 @@ describe('fixtures', () => {
   for (const { name, user, claude, expect: want } of fixtures) {
     test(name, () => {
       const state = fold(user as unknown as UserEvent[], claude as unknown as ClaudeEvent[])
-      const { turn, round, executing, locked, closed, plan } = state
+      const { turn, round, executing, locked, closed } = state
       const threads = Object.fromEntries(
         [...state.threads].map(([id, t]) => [
           id,
@@ -32,7 +32,7 @@ describe('fixtures', () => {
         ]),
       )
       const pending = state.pending.map(m => m.id)
-      expect({ turn, round, executing, locked, closed, plan, threads, pending }).toEqual(want)
+      expect({ turn, round, executing, locked, closed, threads, pending }).toEqual(want)
       for (const event of user as unknown as UserEvent[])
         if (event.e === 'comment' || event.e === 'reply') {
           const message = state.threads.get(event.thread)?.messages.find(m => m.id === event.id)
@@ -73,6 +73,25 @@ describe('parseLog', () => {
 
   test('skips damaged and empty lines', () => {
     expect(parseLog('{"a":1}\n{oops\n\n{"a":2}\n')).toEqual([{ a: 1 }, { a: 2 }])
+  })
+})
+
+describe('deleted threads', () => {
+  const cwd = '/w/repo'
+  const user: UserEvent[] = [comment(1), { e: 'delete', id: 'c2', thread: 't1' }]
+
+  test('Claude is told not to implement what it had seen', () => {
+    const state = fold(user, [attached, { e: 'ack', ids: ['c1'] }])
+    expect([...state.threads.keys()]).toEqual([])
+    expect(commentText(state, cwd)).toContain('[t1] src/app.ts:L10-14 (deleted)')
+    const text = execText('r1', state, cwd)
+    expect(text).toContain('[t1] src/app.ts:L10-14 (deleted)')
+  })
+
+  test('nothing is said of a thread Claude never saw', () => {
+    const state = fold(user, [attached])
+    expect(state.pending).toEqual([])
+    expect(execText('r1', state, cwd)).not.toContain('body 1')
   })
 })
 
@@ -121,10 +140,6 @@ describe('fold', () => {
   test('acks clear pending', () => {
     const state = fold([comment(1), comment(2)], [{ e: 'ack', ids: ['c1'] }])
     expect(state.pending.map(m => m.id)).toEqual(['c2'])
-  })
-
-  test('keeps the latest plan', () => {
-    expect(fold([], [{ e: 'plan', text: 'a' }, { e: 'plan', text: 'b' }]).plan).toBe('b')
   })
 
   test('goes comment, end, exec, finish, second round', () => {
@@ -226,24 +241,20 @@ describe('text sent to Claude', () => {
     expect(commentText(fold([], []), '/w')).toBe('')
   })
 
-  test('execText carries the marker, plan, new comments and open threads', () => {
+  test('execText carries the marker, new comments and open threads', () => {
     const state = fold(
       [comment(1), comment(2), comment(3), { e: 'resolve', thread: 't2', resolved: true }, { e: 'end', n: 2 }],
-      [{ e: 'ack', ids: ['c1', 'c2'] }, { e: 'plan', text: 'step one' }],
+      [{ e: 'ack', ids: ['c1', 'c2'] }],
     )
     const text = execText('r1', state, '/w/repo')
     expect(text).toContain(execMarker('r1', 2))
-    expect(text).toContain('New comments:\n[t3] src/app.ts:L10-14 : body 3')
-    expect(text).toContain('Open threads: [t1] src/app.ts:L10-14, [t3] src/app.ts:L10-14\n')
-    expect(text).toContain('Your plan:\nstep one')
+    expect(text).toContain('[t3] src/app.ts:L10-14 : body 3\nOpen: t1 t3')
     expect(text).not.toContain('body 1')
   })
 
-  test('execText says when there is no plan', () => {
+  test('execText is one line with nothing to say', () => {
     const text = execText('r1', fold([{ e: 'end', n: 1 }], []), '/w')
-    expect(text).toContain('You saved no plan')
-    expect(text).not.toContain('New comments')
-    expect(text).not.toContain('Open threads')
+    expect(text.split('\n').length).toBe(1)
   })
 })
 

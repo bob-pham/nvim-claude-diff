@@ -1,11 +1,43 @@
 -- The diff: one Diffview tab per repository, with our own file list.
 local config = require 'claude-review.config'
 local git = require 'claude-review.git'
+local help = require 'claude-review.help'
 local session = require 'claude-review.session'
 local M = {}
 
 -- root path -> { view, sha, files, extra = { path = true }, all = bool }
 M.repos = {}
+
+-- Red for the old side and green for the new one, as { dark, light, cterm dark, cterm light }
+local colors = {
+  ClaudeReviewDiffOld = { '#4a2328', '#fbdcdf', 52, 224 },
+  ClaudeReviewDiffOldText = { '#7d3139', '#f5b3b9', 88, 217 },
+  ClaudeReviewDiffNew = { '#1f3d2a', '#d7f5dc', 22, 194 },
+  ClaudeReviewDiffNewText = { '#2f6b41', '#a6e6b2', 28, 157 },
+}
+
+function M.highlights()
+  local i = vim.o.background == 'light' and 2 or 1
+  for name, color in pairs(colors) do
+    vim.api.nvim_set_hl(0, name, { bg = color[i], ctermbg = color[i + 2], default = true })
+  end
+end
+
+---Colors a diff window by its side, keeping Diffview's other highlights. DiffDelete is only filler lines.
+function M.paint(win, side)
+  local line = side == 'old' and 'ClaudeReviewDiffOld' or 'ClaudeReviewDiffNew'
+  local groups = { DiffAdd = line, DiffChange = line, DiffText = line .. 'Text' }
+  if vim.fn.hlexists 'DiffTextAdd' == 1 then
+    groups.DiffTextAdd = line .. 'Text' -- Neovim 0.12
+  end
+  local winhl = vim.tbl_filter(function(entry)
+    return not groups[entry:match '^[^:]*']
+  end, vim.split(vim.wo[win].winhighlight, ',', { trimempty = true }))
+  for from, to in pairs(groups) do
+    winhl[#winhl + 1] = from .. ':' .. to
+  end
+  vim.wo[win][0].winhighlight = table.concat(winhl, ',')
+end
 
 local function is_open(repo)
   return repo.view and repo.view.tabpage and vim.api.nvim_tabpage_is_valid(repo.view.tabpage)
@@ -62,6 +94,15 @@ local function open_repo(root, current)
   }
   if not view.valid then
     return
+  end
+  -- Diffview writes the panel afresh each time, so the help goes back under it after every redraw.
+  local redraw = view.panel.redraw
+  view.panel.redraw = function(panel, ...)
+    redraw(panel, ...)
+    help.draw(panel.bufid)
+    if M.on_panel and panel.bufid then
+      M.on_panel(panel.bufid)
+    end
   end
   require('diffview.lib').add_view(view)
   view:open()
@@ -172,15 +213,42 @@ function M.add(root, paths)
   M.refresh()
 end
 
+---The buffer facing `buf` in an open diff, and which side `buf` is, or nil.
+function M.partner(buf)
+  for _, repo in pairs(M.repos) do
+    local layout = is_open(repo) and repo.view.cur_layout
+    local a = layout and layout.a and layout.a.file and layout.a.file.bufnr
+    local b = layout and layout.b and layout.b.file and layout.b.file.bufnr
+    if a and b and (buf == a or buf == b) then
+      local other = buf == a and b or a
+      local null = vim.api.nvim_buf_is_loaded(other) and vim.api.nvim_buf_get_name(other):find 'diffview://null'
+      if vim.api.nvim_buf_is_loaded(other) and not null then
+        return other, buf == a and 'old' or 'new'
+      end
+      return nil, buf == a and 'old' or 'new'
+    end
+  end
+end
+
+---The old and new windows of the open diff showing `buf`.
+function M.windows(buf)
+  for _, repo in pairs(M.repos) do
+    local layout = is_open(repo) and repo.view.cur_layout
+    local a, b = layout and layout.a, layout and layout.b
+    if a and b and a.file and b.file and (a.file.bufnr == buf or b.file.bufnr == buf) then
+      if a.id and b.id and vim.api.nvim_win_is_valid(a.id) and vim.api.nvim_win_is_valid(b.id) then
+        return a.id, b.id
+      end
+    end
+  end
+end
+
 ---Which file a buffer shows: root, path and side ('new' or 'old'), or nil.
 function M.locate(buf)
-  local current = package.loaded['diffview.lib'] and require('diffview.lib').get_current_view()
-  if current then
-    for root, repo in pairs(M.repos) do
-      local layout = repo.view == current and current.cur_layout
-      if layout and layout.a and layout.a.file and layout.a.file.bufnr == buf then
-        return root, current.cur_entry and current.cur_entry.path or layout.a.file.path, 'old'
-      end
+  for root, repo in pairs(M.repos) do
+    local layout = is_open(repo) and repo.view.cur_layout
+    if layout and layout.a and layout.a.file and layout.a.file.bufnr == buf then
+      return root, repo.view.cur_entry and repo.view.cur_entry.path or layout.a.file.path, 'old'
     end
   end
   if vim.bo[buf].buftype ~= '' then

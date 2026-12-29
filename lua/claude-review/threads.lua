@@ -1,20 +1,35 @@
 -- Comment threads: signs in the diff, floats for reading and writing.
 local core = require 'claude-review.core'
 local config = require 'claude-review.config'
+local scroll = require 'claude-review.scroll'
 local view = require 'claude-review.view'
 local M = {}
 
 local ns = vim.api.nvim_create_namespace 'claude-review'
+local blocks = vim.api.nvim_create_namespace 'claude-review-blocks'
+local open = {} -- thread id -> whether its block is expanded, when the user has chosen
 local marks = {} -- buf -> thread id -> extmark id
 local float -- the open thread float: { id, buf, win }
 
 function M.highlights()
+  view.highlights()
   for name, link in pairs {
     ClaudeReviewOpen = 'DiagnosticInfo',
     ClaudeReviewReply = 'DiagnosticWarn',
     ClaudeReviewResolved = 'Comment',
   } do
     vim.api.nvim_set_hl(0, name, { link = link, default = true })
+  end
+  local light = vim.o.background == 'light'
+  local bg, cbg = light and '#e4e8f4' or '#2b3045', light and 254 or 236
+  for name, color in pairs {
+    ClaudeReviewBlock = { fg = light and '#1c1c1c' or '#e4e4e4', ctermfg = light and 234 or 254 },
+    ClaudeReviewBlockBorder = { fg = light and '#3d59a1' or '#7aa2f7', ctermfg = light and 25 or 111, bold = true },
+    ClaudeReviewBlockUser = { fg = light and '#1d6f42' or '#9ece6a', ctermfg = light and 22 or 149, bold = true },
+    ClaudeReviewBlockClaude = { fg = light and '#8a4b08' or '#ff9e64', ctermfg = light and 94 or 215, bold = true },
+  } do
+    color.bg, color.ctermbg, color.default = bg, cbg, true
+    vim.api.nvim_set_hl(0, name, color)
   end
 end
 
@@ -30,15 +45,92 @@ local function live(buf, id)
   end
 end
 
+---The line a thread starts on in this buffer.
+function M.line(buf, thread)
+  return live(buf, thread.id) or (core.relocate(vim.api.nvim_buf_get_lines(buf, 0, -1, false), thread))
+end
+
 ---Forgets where marks sat, so the next draw finds each thread by its text.
 function M.forget(buf)
   marks[buf] = nil
 end
 
-function M.draw(buf, state)
-  if not vim.api.nvim_buf_is_loaded(buf) then
-    return
+---Splits text into lines no wider than `width`, at spaces where it can.
+local function wrap(text, width)
+  local lines = {}
+  for _, raw in ipairs(vim.split((text:gsub('\t', '  ')), '\n', { plain = true })) do
+    local line = ''
+    for space, word in raw:gmatch '( *)([^ ]*)' do
+      if vim.fn.strdisplaywidth(line .. space .. word) <= width then
+        line = line .. space .. word
+      else
+        if line ~= '' then
+          lines[#lines + 1] = line
+        end
+        line = word
+        while vim.fn.strdisplaywidth(line) > width do
+          local take = vim.fn.strcharpart(line, 0, width)
+          while vim.fn.strdisplaywidth(take) > width do
+            take = vim.fn.strcharpart(take, 0, vim.fn.strchars(take) - 1)
+          end
+          lines[#lines + 1] = take
+          line = line:sub(#take + 1)
+        end
+      end
+    end
+    lines[#lines + 1] = line
   end
+  return lines
+end
+
+local status = { open = 'open', reply = 'Claude replied', resolved = 'resolved' }
+
+local function is_open(thread)
+  if open[thread.id] == nil then
+    return not thread.resolved
+  end
+  return open[thread.id]
+end
+
+---The virtual lines of a thread's block, `width` cells wide.
+local function block(thread, width)
+  local kind = core.kind(thread)
+  local function fill(text, with)
+    return text .. (with or ' '):rep(math.max(0, width - vim.fn.strdisplaywidth(text)))
+  end
+  if not is_open(thread) then
+    local text = ('▸ %s %s · %s'):format(config.options.signs[kind], thread.id, core.summary(thread))
+    return { { { fill(wrap(text, width)[1]), 'ClaudeReviewBlockBorder' } } }
+  end
+  local title = ('╭─ %s · %s '):format(thread.id, status[kind])
+  local lines = { { { fill(title, '─'), 'ClaudeReviewBlockBorder' } } }
+  local function add(text, group)
+    local pad = (' '):rep(math.max(0, width - 2 - vim.fn.strdisplaywidth(text)))
+    lines[#lines + 1] = { { '│ ', 'ClaudeReviewBlockBorder' }, { text .. pad, group } }
+  end
+  for i, message in ipairs(thread.messages) do
+    if i > 1 then
+      add('', 'ClaudeReviewBlock')
+    end
+    local claude = message.by == 'claude'
+    local who = (claude and 'Claude' or 'You') .. (message.done and ' (done)' or '')
+    add(who, claude and 'ClaudeReviewBlockClaude' or 'ClaudeReviewBlockUser')
+    for _, line in ipairs(wrap(message.body, width - 4)) do
+      add('  ' .. line, 'ClaudeReviewBlock')
+    end
+  end
+  lines[#lines + 1] = { { fill('╰', '─'), 'ClaudeReviewBlockBorder' } }
+  return lines
+end
+
+local function text_width(buf)
+  local win = vim.fn.win_findbuf(buf)[1]
+  local width = win and vim.api.nvim_win_get_width(win) - vim.fn.getwininfo(win)[1].textoff or 80
+  return math.max(24, math.min(width, 100))
+end
+
+---Puts the signs in one buffer and returns where its threads are.
+local function mark(buf, state)
   local root, file, side = view.locate(buf)
   local placed = {}
   for _, id in ipairs(root and state.order or {}) do
@@ -52,6 +144,7 @@ function M.draw(buf, state)
     end
   end
   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+  vim.api.nvim_buf_clear_namespace(buf, blocks, 0, -1)
   marks[buf] = {}
   for _, place in ipairs(placed) do
     local kind = core.kind(place.thread)
@@ -59,10 +152,72 @@ function M.draw(buf, state)
       end_row = place.l2 - 1,
       sign_text = config.options.signs[kind],
       sign_hl_group = highlight[kind],
-      virt_text = { { '  ' .. core.summary(place.thread), highlight[kind] } },
+      number_hl_group = highlight[kind],
       priority = 200,
     })
   end
+  return placed
+end
+
+---Virtual lines under line `line`, or above the first line when `line` is 0.
+local function hang(buf, line, lines)
+  local count = vim.api.nvim_buf_line_count(buf)
+  vim.api.nvim_buf_set_extmark(buf, blocks, math.max(0, math.min(line, count) - 1), 0, {
+    virt_lines = lines,
+    virt_lines_above = line == 0,
+  })
+end
+
+---Draws a buffer's threads. In a diff the other side is drawn too, with blank lines facing each block,
+---so that the two sides stay level.
+function M.draw(buf, state)
+  if not vim.api.nvim_buf_is_loaded(buf) then
+    return
+  end
+  local other, side = view.partner(buf)
+  local placed = mark(buf, state)
+  local theirs = other and mark(other, state) or {}
+  local hunks = {}
+  if other then
+    local function text(b)
+      return table.concat(vim.api.nvim_buf_get_lines(b, 0, -1, false), '\n') .. '\n'
+    end
+    local old, new = buf, other
+    if side == 'new' then
+      old, new = other, buf
+    end
+    hunks = (vim.text.diff or vim.diff)(text(old), text(new), { result_type = 'indices' })
+  end
+  local function add(from, from_side, to, list)
+    for _, place in ipairs(list) do
+      local lines = block(place.thread, text_width(from))
+      hang(from, place.l2, lines)
+      if to then
+        local blank = {}
+        for i = 1, #lines do
+          blank[i] = { { '' } }
+        end
+        hang(to, core.facing(hunks, place.l2, from_side), blank)
+      end
+    end
+  end
+  add(buf, side, other, placed)
+  if other then
+    add(other, side == 'old' and 'new' or 'old', buf, theirs)
+  end
+  local old, new = view.windows(buf)
+  if not old then
+    return
+  elseif #placed + #theirs > 0 then
+    scroll.bind(old, new, hunks)
+  else
+    scroll.unbind(old, new)
+  end
+end
+
+---Expands or collapses a thread's block.
+function M.toggle(thread)
+  open[thread.id] = not is_open(thread)
 end
 
 function M.draw_visible(state)
@@ -71,21 +226,31 @@ function M.draw_visible(state)
     local buf = vim.api.nvim_win_get_buf(win)
     if not seen[buf] then
       seen[buf] = true
+      local other = view.partner(buf) -- drawing one side of a diff draws both
+      if other then
+        seen[other] = true
+      end
       M.draw(buf, state)
     end
   end
-  if float and vim.api.nvim_win_is_valid(float.win) and state.threads[float.id] then
-    M.fill(state.threads[float.id])
+  if float and vim.api.nvim_win_is_valid(float.win) then
+    if state.threads[float.id] then
+      M.fill(state.threads[float.id])
+    else
+      vim.api.nvim_win_close(float.win, true)
+    end
   end
 end
 
 function M.clear()
+  scroll.clear()
   for buf in pairs(marks) do
     if vim.api.nvim_buf_is_valid(buf) then
       vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+      vim.api.nvim_buf_clear_namespace(buf, blocks, 0, -1)
     end
   end
-  marks = {}
+  marks, open = {}, {}
   if float and vim.api.nvim_win_is_valid(float.win) then
     vim.api.nvim_win_close(float.win, true)
   end
@@ -149,21 +314,18 @@ function M.input(title, send)
       vim.api.nvim_win_close(win, true)
     end
   end
+  -- Reads the text at once: `:wq` wipes the buffer before anything scheduled runs.
   local function submit()
     local text = core.clean(table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), '\n'))
     vim.bo[buf].modified = false
-    close()
-    if text then
-      send(text)
-    end
+    vim.schedule(function() -- the window cannot close while a write runs
+      close()
+      if text then
+        send(text)
+      end
+    end)
   end
-  vim.api.nvim_create_autocmd('BufWriteCmd', {
-    buffer = buf,
-    callback = function()
-      vim.schedule(submit) -- the window cannot close while the write runs
-      vim.bo[buf].modified = false
-    end,
-  })
+  vim.api.nvim_create_autocmd('BufWriteCmd', { buffer = buf, callback = submit })
   vim.keymap.set({ 'n', 'i' }, '<C-s>', submit, { buffer = buf })
   vim.keymap.set('n', 'q', close, { buffer = buf })
   vim.cmd.startinsert()
@@ -177,7 +339,7 @@ function M.fill(thread)
   return #lines
 end
 
----@param on { reply: fun(thread), resolve: fun(thread) }
+---@param on { reply: fun(thread), resolve: fun(thread), delete: fun(thread) }
 function M.show(thread, on)
   if float and vim.api.nvim_win_is_valid(float.win) then
     vim.api.nvim_win_close(float.win, true)
@@ -189,7 +351,7 @@ function M.show(thread, on)
   local count = M.fill(thread)
   local title = ('%s  %s%s'):format(thread.id, thread.file, thread.resolved and '  resolved' or '')
   local height = math.max(3, math.min(count + 2, math.floor(vim.o.lines * 0.6)))
-  float.win = open_float(buf, title, 'r reply   x resolve/reopen   q close', height)
+  float.win = open_float(buf, title, 'r reply   x resolve/reopen   d delete   q close', height)
   local function map(key, fn)
     vim.keymap.set('n', key, fn, { buffer = buf, nowait = true })
   end
@@ -201,6 +363,10 @@ function M.show(thread, on)
   map('x', function()
     vim.api.nvim_win_close(float.win, true)
     on.resolve(thread)
+  end)
+  map('d', function()
+    vim.api.nvim_win_close(float.win, true)
+    on.delete(thread)
   end)
 end
 

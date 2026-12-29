@@ -43,10 +43,6 @@
         "m1",
         "m2"
       ]
-    },
-    {
-      "e": "plan",
-      "text": "first"
     }
   ],
   "expect": {
@@ -55,7 +51,6 @@
     "executing": false,
     "locked": true,
     "closed": false,
-    "plan": "first",
     "threads": {
       "t1": {
         "l1": 10,

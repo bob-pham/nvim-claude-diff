@@ -31,7 +31,6 @@
     "executing": false,
     "locked": false,
     "closed": true,
-    "plan": "",
     "threads": {
       "t1": {
         "l1": 10,

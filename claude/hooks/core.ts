@@ -23,6 +23,7 @@ export type UserEvent =
   // `after` is how many of Claude's replies the thread had, which puts the two logs in order.
   | { e: 'reply'; id: string; thread: string; body: string; after?: number; anchors?: Anchors }
   | { e: 'resolve'; thread: string; resolved: boolean }
+  | { e: 'delete'; id: string; thread: string; anchors?: Anchors }
   | { e: 'end'; n: number; anchors?: Anchors }
   | { e: 'take'; n: number }
   | { e: 'close' }
@@ -33,8 +34,9 @@ export type ClaudeEvent =
   | { e: 'ack'; ids: string[] }
   // `done` means Claude has nothing left to do there. Only the user resolves a thread.
   | { e: 'reply'; thread: string; body: string; done?: boolean }
-  | { e: 'plan'; text: string }
   | { e: 'exec'; n: number }
+  // The user handed over with /review-done. Neovim's own hand-over is in its log.
+  | { e: 'end'; n: number }
   | { e: 'finish'; n: number; summary: string }
 
 export type Message = { id?: string; by: 'user' | 'claude'; body: string; after?: number }
@@ -56,8 +58,9 @@ export type State = {
   locked: boolean
   closed: boolean
   threads: Map<string, Thread>
-  pending: { id: string; thread: string; body: string; isReply: boolean }[]
-  plan: string
+  pending: { id: string; thread: string; body: string; isReply: boolean; isDeletion?: boolean }[]
+  /** Threads the user deleted. `known` when Claude had seen something of them. */
+  deleted: { id: string; thread: Thread; known: boolean }[]
 }
 
 /** Makes text safe to store and show; empty when nothing is left. */
@@ -83,13 +86,13 @@ export function parseLog<T>(text: string): T[] {
 export function fold(user: UserEvent[], claude: ClaudeEvent[]): State {
   const threads = new Map<string, Thread>()
   const sent: State['pending'] = []
+  const deleted: State['deleted'] = []
   const over = new Set<number>()
   const executed = new Set<number>()
   const acked = new Set<string>()
   let round = 0
   let closed = false
   let attached: State['attached']
-  let plan = ''
 
   for (const ev of user) {
     if (ev.e === 'comment') {
@@ -107,6 +110,13 @@ export function fold(user: UserEvent[], claude: ClaudeEvent[]): State {
     } else if (ev.e === 'resolve') {
       const thread = threads.get(ev.thread)
       if (thread) thread.resolved = ev.resolved
+    } else if (ev.e === 'delete') {
+      const thread = threads.get(ev.thread)
+      if (thread) {
+        threads.delete(ev.thread)
+        deleted.push({ id: ev.id, thread, known: false })
+        sent.push({ id: ev.id, thread: ev.thread, body: thread.messages[0]?.body ?? '', isReply: false, isDeletion: true })
+      }
     } else if (ev.e === 'end') {
       round = Math.max(round, ev.n)
     } else if (ev.e === 'take') over.add(ev.n)
@@ -125,8 +135,8 @@ export function fold(user: UserEvent[], claude: ClaudeEvent[]): State {
     else if (ev.e === 'ack') ev.ids.forEach(id => acked.add(id))
     else if (ev.e === 'reply')
       replies.set(ev.thread, [...(replies.get(ev.thread) ?? []), { by: 'claude', body: ev.body }])
-    else if (ev.e === 'plan') plan = ev.text
     else if (ev.e === 'exec') executed.add(ev.n)
+    else if (ev.e === 'end') round = Math.max(round, ev.n)
     else if (ev.e === 'finish') over.add(ev.n)
   }
 
@@ -142,14 +152,21 @@ export function fold(user: UserEvent[], claude: ClaudeEvent[]): State {
     thread.messages = [...merged, ...theirs.slice(used)]
   }
 
+  for (const gone of deleted) {
+    const { id, messages } = gone.thread
+    gone.known = replies.has(id) || messages.some(m => m.id !== undefined && acked.has(m.id))
+  }
+  const isGone = new Set(deleted.map(d => d.thread.id))
+  const isKnown = new Set(deleted.filter(d => d.known).map(d => d.id))
+
   const turn = round > 0 && !over.has(round) ? 'claude' : 'user'
   const executing = turn === 'claude' && executed.has(round)
   return {
-    attached, round, turn, executing, closed, threads, plan,
+    attached, round, turn, executing, closed, threads, deleted,
     // The lock holds until the execute prompt starts, so the planning turn
     // still running when the user hands over cannot edit early.
     locked: attached !== undefined && !closed && !executing,
-    pending: sent.filter(m => !acked.has(m.id)),
+    pending: sent.filter(m => !acked.has(m.id) && (m.isDeletion ? isKnown.has(m.id) : !isGone.has(m.thread))),
   }
 }
 
@@ -165,30 +182,42 @@ export function location(t: Thread, cwd: string): string {
   return `${path}:${lines}${t.side === 'old' ? ' (old)' : ''}`
 }
 
+const indent = (body: string) => body.replaceAll('\n', '\n    ')
+
+const deletionText = (t: Thread, cwd: string) =>
+  `[${t.id}] ${location(t, cwd)} (deleted) : do not implement it. It began: ${indent(t.messages[0]?.body ?? '')}`
+
 export function commentText(state: State, cwd: string): string {
   return state.pending
     .map(m => {
+      const gone = m.isDeletion ? state.deleted.find(d => d.id === m.id) : undefined
+      if (gone) return deletionText(gone.thread, cwd)
       const thread = state.threads.get(m.thread)
       const where = thread ? location(thread, cwd) : '?'
       // Indented, so a line of a comment that looks like another comment is not taken for one.
-      return `[${m.thread}] ${where}${m.isReply ? ' (reply)' : ''} : ${m.body.replaceAll('\n', '\n    ')}`
+      return `[${m.thread}] ${where}${m.isReply ? ' (reply)' : ''} : ${indent(m.body)}`
     })
     .join('\n')
 }
 
 export const execMarker = (id: string, n: number) => `Review ${id}, round ${n}: your turn.`
 
+/** Sent once per session, ahead of the first message of a review. */
+export const BRIEF =
+  'The user reviews your changes in Neovim; comments arrive as "[thread] file:lines : text". Answer with the ' +
+  'mcp__nvim-review__review tool, action "reply", not in chat. On their turn code is read-only: answer questions, ' +
+  'and for changes reply with what you will do. On your turn make them, reply, and end with a one-line summary. ' +
+  'Keep replies short.'
+
 export function execText(id: string, state: State, cwd: string): string {
+  const parts = [`${execMarker(id, state.round)} Edits are unlocked: make the changes and reply on those threads.`]
+  const fresh = { ...state, pending: state.pending.filter(m => !m.isDeletion) }
+  if (fresh.pending.length) parts.push(commentText(fresh, cwd))
   const open = [...state.threads.values()].filter(t => !t.resolved)
-  const parts = [
-    `${execMarker(id, state.round)} The lock is lifted. Carry out the plan now, reply on each ` +
-      'thread you acted on, then call the review tool with action "finish".',
-  ]
-  if (state.pending.length) parts.push(`New comments:\n${commentText(state, cwd)}`)
-  if (open.length)
-    parts.push(`Open threads: ${open.map(t => `[${t.id}] ${location(t, cwd)}`).join(', ')}`)
-  parts.push(state.plan ? `Your plan:\n${state.plan}` : 'You saved no plan; work from the threads.')
-  return parts.join('\n\n')
+  if (open.length) parts.push(`Open: ${open.map(t => t.id).join(' ')}`)
+  const gone = state.deleted.filter(d => d.known).map(d => deletionText(d.thread, cwd))
+  if (gone.length) parts.push(gone.join('\n'))
+  return parts.join('\n')
 }
 
 // ---- the lock -------------------------------------------------------------
@@ -266,5 +295,5 @@ export function pathsIn(value: unknown): string[] {
 
 export const LOCKED =
   'The user is reviewing this code, so it is read-only for you until they end their turn. ' +
-  'Do not look for another way to write. Put the change in your review plan instead. ' +
+  'Do not look for another way to write. Make the change on your turn. ' +
   'The user can unlock with :ClaudeReviewDone or :ClaudeReviewClose in Neovim, or /unlock-review here.'

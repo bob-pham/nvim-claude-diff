@@ -43,7 +43,7 @@ return function(t)
     test('fixture: ' .. case.name, function()
       local state = core.fold(case.user, case.claude)
       local want = case.expect
-      for _, key in ipairs { 'turn', 'round', 'executing', 'locked', 'closed', 'plan' } do
+      for _, key in ipairs { 'turn', 'round', 'executing', 'locked', 'closed' } do
         eq(state[key], want[key], key)
       end
 
@@ -74,9 +74,12 @@ return function(t)
           end
         end
       end
+      for _, gone in ipairs(state.deleted) do
+        unsent[gone.id] = gone.known and not gone.sent or nil
+      end
       local pending = {}
       for _, event in ipairs(case.user) do
-        if (event.e == 'comment' or event.e == 'reply') and unsent[event.id] then
+        if (event.e == 'comment' or event.e == 'reply' or event.e == 'delete') and unsent[event.id] then
           pending[#pending + 1] = event.id
         end
         if bodies[event.id or ''] then
@@ -270,5 +273,15 @@ return function(t)
     local message, made = core.next_ids(core.fold({ comment(2) }, {}))
     assert(made ~= 't2', 'next thread id is t2, which already exists')
     assert(message ~= 'm2', 'next message id is m2, which already exists')
+  end)
+
+  test('facing: the level line on the other side of a diff', function()
+    local hunks = { { 2, 0, 3, 2 }, { 5, 2, 7, 1 } } -- two lines added after 2, then two became one
+    eq(core.facing(hunks, 2, 'old'), 2)
+    eq(core.facing(hunks, 3, 'old'), 5)
+    eq(core.facing(hunks, 6, 'old'), 7)
+    eq(core.facing(hunks, 7, 'old'), 8)
+    eq(core.facing(hunks, 4, 'new'), 2)
+    eq(core.facing(hunks, 7, 'new'), 5)
   end)
 end

@@ -16,6 +16,11 @@ M.defaults = {
     files = '<leader>vf',
     done = '<leader>vd',
     close = '<leader>vq',
+    next = ']t',
+    prev = '[t',
+    resolve = '<leader>vx',
+    delete = '<leader>vX',
+    expand = '<leader>vz',
   },
   -- Choose between several matching Claude sessions: function(sessions, done), done(session or nil)
   pick_session = nil,

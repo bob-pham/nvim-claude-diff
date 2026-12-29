@@ -1,11 +1,10 @@
 import type { EngineInterface, Register } from 'claude-code'
 import {
-  LOCKED, clean, commentText, execMarker, execText, fold, isInside, isReadOnly, isRelated, location, lockedDirs, parseLog, pathsIn, wrapCommand,
+  BRIEF, LOCKED, clean, commentText, execMarker, execText, fold, isInside, isReadOnly, isRelated, location, lockedDirs, parseLog, pathsIn, wrapCommand,
 } from './core'
 import type { ClaudeEvent, Lock, Meta, Root, Sandbox, State, UserEvent } from './core'
 
 const TOOL = 'mcp__nvim-review__review'
-const SKILL = 'nvim-review:review'
 const DEBOUNCE_MS = 1500
 const ID = /^[a-z0-9-]+$/
 
@@ -20,6 +19,7 @@ let isSending = false
 let background = 0 // shell tasks still running when the last turn ended
 const waiting = new Set<string>() // reviews to attach once the running turn ends
 const scheduled = new Set<string>()
+const briefed = new Set<string>() // `session:review` pairs that have had the instructions
 const wrapped = new Map<string, string>() // sandboxed command -> the one Claude wrote
 
 // ---- files --------------------------------------------------------------
@@ -120,7 +120,6 @@ async function begin($: Dollar, id: string, isNow: boolean) {
     return
   }
   await attach($, id)
-  await $.command.run({ command: SKILL, args: `attached ${id}` })
   await deliver($, id)
 }
 
@@ -131,15 +130,19 @@ async function deliver($: Dollar, id: string) {
   const { state } = review
   if (state.turn === 'claude' && state.executing) return
   if (state.turn === 'user' && state.pending.length === 0) return
+  // A submitted prompt is fixed now but waits for the session to be idle, so a comment saved or deleted
+  // in the meantime would be left out. Build it only once it can go straight in.
+  if (!(await isIdle($))) return schedule($, id)
   isSending = true
   try {
-    const text =
-      state.turn === 'claude'
-        ? execText(id, state, cwd)
-        : `${commentText(state, cwd)}\n\n(Review ${id}: still the user's turn, so plan and reply but do not edit.)`
+    const key = `${await $.session.id()}:${id}`
+    const body =
+      state.turn === 'claude' ? execText(id, state, cwd) : `${commentText(state, cwd)}\n(Their turn: do not edit.)`
+    const text = briefed.has(key) ? body : `${BRIEF}\n\n${body}`
     const sent = await $.prompt.submit({ text, asUser: true })
     // Refused, for example after Esc: it stays pending, and `turn.complete` tries again.
     if (sent.drop !== undefined) return
+    briefed.add(key)
     if (state.pending.length) await append($, id, { e: 'ack', ids: state.pending.map(m => m.id) })
   } finally {
     isSending = false
@@ -240,6 +243,43 @@ async function startHere($: Dollar, base: string): Promise<string> {
     : `Review ${id} is ready and edits are locked. Tell the user to run :ClaudeReview in Neovim, in this project.`
 }
 
+// ---- handing over from Claude ----------------------------------------------
+
+// The same commit lua/claude-review/git.lua records, without touching the index, stash or branches.
+// `cp -p` keeps the index's time, or git would trust file times it should check.
+const SNAPSHOT = `set -e
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+real=$(git rev-parse --path-format=absolute --git-path index)
+[ ! -f "$real" ] || cp -p "$real" "$dir/index"
+export GIT_INDEX_FILE="$dir/index"
+export GIT_AUTHOR_NAME=claude-review GIT_AUTHOR_EMAIL=claude-review@localhost
+export GIT_COMMITTER_NAME=claude-review GIT_COMMITTER_EMAIL=claude-review@localhost
+git add -A
+sha=$(git commit-tree "$(git write-tree)" -m 'claude-review snapshot')
+git update-ref "refs/claude-review/$1" "$sha"
+echo "$sha"`
+
+async function handOver($: Dollar): Promise<string> {
+  const review = (await mine($))[0]
+  if (!review) return 'No review is attached to this session.'
+  const { meta, state } = review
+  if (state.turn === 'claude') return "It is already Claude's turn."
+  const { dir } = await identify($)
+  const file = `${dir}/reviews/${meta.id}/snapshots.json`
+  const snapshots = JSON.parse((await readText($, file)) || '{}') as Record<string, string>
+  for (const root of meta.roots) {
+    const ran = await $.process.run(['bash', '-c', SNAPSHOT, 'snapshot', meta.id], { cwd: root.path })
+    if (ran.exitCode === 0) snapshots[root.path] = ran.stdout.trim()
+    else delete snapshots[root.path]
+  }
+  await $.fs.write(file, JSON.stringify(snapshots))
+  await append($, meta.id, { e: 'end', n: state.round + 1 })
+  schedule($, meta.id, 0)
+  await showStatus($)
+  return "Claude's turn. Anything not saved in Neovim is not included."
+}
+
 // ---- the lock ---------------------------------------------------------------
 
 async function currentLock($: Dollar): Promise<Lock | undefined> {
@@ -282,23 +322,32 @@ export const register: Register = on => {
     await $.tool.register({
       name: 'review',
       description:
-        'Take part in a code review the user runs from Neovim. Actions: "start" begins one (optional base revision); ' +
-        '"reply" posts to a thread (thread, body, done when nothing is left for you there); "plan" saves your whole current plan (body); ' +
-        '"finish" hands the turn back after you applied the plan (body: short summary); "status" lists the threads.',
+        'Code review in Neovim. "reply": post to threads. "status": list them. "start": begin a review.',
       inputSchema: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['start', 'reply', 'plan', 'finish', 'status'] },
-          thread: { type: 'string', description: 'Thread id, such as t3' },
-          body: { type: 'string' },
-          done: { type: 'boolean' },
-          base: { type: 'string', description: 'Revision to compare with; default HEAD' },
+          action: { type: 'string', enum: ['start', 'reply', 'status'] },
+          replies: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                thread: { type: 'string' },
+                body: { type: 'string' },
+                done: { type: 'boolean', description: 'Nothing left for you on this thread' },
+              },
+              required: ['thread', 'body'],
+            },
+          },
+          base: { type: 'string', description: 'For start; default HEAD' },
         },
         required: ['action'],
       },
-      searchHint: 'reply to Neovim code review threads',
+      // Listed up front, so the first reply does not cost a ToolSearch round trip.
+      isDeferred: false,
     })
     await $.command.register({ name: 'unlock-review', description: 'End the Neovim review here and let Claude edit' })
+    await $.command.register({ name: 'review-done', description: "End your review turn and start Claude's" })
     await writeSession($)
     await showStatus($)
     void listen($).catch(err => $.ui.log(`cannot hear Neovim: ${message(err)}`))
@@ -359,40 +408,37 @@ export const register: Register = on => {
     return { text: here.length ? 'Review closed. Claude can edit again.' : 'No review is open here.' }
   })
 
+  on('command.run', { command: 'review-done' }, async $ => ({ text: await handOver($) }))
+
   on('tool.call', { tool: TOOL }, async ($, e) => {
     const input = e as unknown as {
-      action: string; thread?: string; body?: string; done?: boolean; base?: string
+      action: string; replies?: { thread?: string; body?: string; done?: boolean }[]; base?: string
     }
     if (input.action === 'start') return { result: await startHere($, input.base ?? '') }
     const review = (await mine($))[0]
     if (!review) return { deny: 'No review is attached to this session.' }
     const { meta, state } = review
     const { cwd } = await identify($)
-    const body = clean(input.body ?? '')
     switch (input.action) {
       case 'reply': {
-        if (!input.thread || !state.threads.has(input.thread)) return { deny: `No thread ${input.thread}.` }
-        if (body === '') return { deny: 'A reply needs a body.' }
-        await append($, meta.id, {
-          e: 'reply', thread: input.thread, body, ...(input.done ? { done: true } : {}),
-        })
+        const events: ClaudeEvent[] = []
+        for (const { thread = '', body = '', done } of input.replies ?? []) {
+          if (state.deleted.some(d => d.thread.id === thread))
+            return { deny: `Nothing posted: the user deleted ${thread}. Do not implement it.` }
+          if (!state.threads.has(thread)) return { deny: `Nothing posted: no thread ${thread}.` }
+          if (clean(body) === '') return { deny: `Nothing posted: the reply to ${thread} has no body.` }
+          events.push({ e: 'reply', thread, body: clean(body), ...(done ? { done: true } : {}) })
+        }
+        if (events.length === 0) return { deny: 'Nothing posted: no replies.' }
+        for (const event of events) await append($, meta.id, event)
         return { result: 'Posted.' }
       }
-      case 'plan': {
-        await append($, meta.id, { e: 'plan', text: body })
-        const tmp = (await $.env.get('TMPDIR')) || '/tmp'
-        await $.fs.write(`${tmp.replace(/\/$/, '')}/claude-review/${meta.id}/plan.md`, body)
-        return { result: 'Plan saved. It is given back to you when your turn starts.' }
-      }
-      case 'finish': {
-        if (!state.executing) return { deny: "It is the user's turn, so there is nothing to finish." }
-        await append($, meta.id, { e: 'finish', n: state.round, summary: body })
-        await showStatus($)
-        return { result: "Done. It is the user's turn and edits are locked again." }
-      }
       case 'status': {
-        const threads = [...state.threads.values()].map(t => ({ ...t, at: location(t, cwd) }))
-        return { result: JSON.stringify({ review: meta.id, turn: state.turn, plan: state.plan, threads }) }
+        const lines = [...state.threads.values()].map(t => {
+          const said = t.messages.map(m => `${m.by}: ${m.body}`).join(' | ')
+          return `[${t.id}] ${location(t, cwd)}${t.resolved ? ' (resolved)' : ''} ${said}`
+        })
+        return { result: [`${state.turn}'s turn`, ...lines].join('\n') }
       }
       default:
         return { deny: `Unknown action ${input.action}.` }

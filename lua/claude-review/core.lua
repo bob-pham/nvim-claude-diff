@@ -14,7 +14,7 @@ end
 
 ---Computes the state of a review from the two logs.
 function M.fold(user, claude)
-  local state = { threads = {}, order = {}, round = 0, turn = 'user', closed = false, plan = '' }
+  local state = { threads = {}, order = {}, deleted = {}, round = 0, turn = 'user', closed = false }
   local over, executed, acked = {}, {}, {}
   local last_message, last_thread = 0, 0
   local function number(id)
@@ -47,6 +47,19 @@ function M.fold(user, claude)
       if state.threads[ev.thread] then
         state.threads[ev.thread].resolved = ev.resolved
       end
+    elseif ev.e == 'delete' then
+      local thread = state.threads[ev.thread]
+      if thread then
+        state.threads[ev.thread] = nil
+        for i, id in ipairs(state.order) do
+          if id == ev.thread then
+            table.remove(state.order, i)
+            break
+          end
+        end
+        state.deleted[#state.deleted + 1] = { id = ev.id, thread = thread }
+      end
+      last_message = math.max(last_message, number(ev.id))
     elseif ev.e == 'end' then
       state.round = math.max(state.round, ev.n)
     elseif ev.e == 'take' then
@@ -64,7 +77,7 @@ function M.fold(user, claude)
   end
 
   -- Each user reply records how many of Claude's it came after, which puts the two logs in order.
-  local replies = {}
+  local replies, answered = {}, {}
   for _, ev in ipairs(claude) do
     if ev.e == 'attached' then
       state.attached = { pid = ev.pid, session = ev.session, cwd = ev.cwd, background = ev.background or 0 }
@@ -72,11 +85,13 @@ function M.fold(user, claude)
       for _, id in ipairs(ev.ids) do
         acked[id] = true
       end
-    elseif ev.e == 'reply' and state.threads[ev.thread] then
+    elseif ev.e == 'reply' and not state.threads[ev.thread] then
+      answered[ev.thread] = true
+    elseif ev.e == 'reply' then
       replies[ev.thread] = replies[ev.thread] or {}
       table.insert(replies[ev.thread], { by = 'claude', body = ev.body, done = ev.done })
-    elseif ev.e == 'plan' then
-      state.plan = ev.text
+    elseif ev.e == 'end' then -- handed over with /review-done
+      state.round = math.max(state.round, ev.n)
     elseif ev.e == 'exec' then
       executed[ev.n] = true
     elseif ev.e == 'finish' then
@@ -103,6 +118,15 @@ function M.fold(user, claude)
     for _, message in ipairs(thread.messages) do
       message.sent = message.by == 'user' and acked[message.id] or nil
     end
+  end
+
+  -- A deletion only needs telling when Claude has seen something of the thread.
+  for _, gone in ipairs(state.deleted) do
+    gone.known = answered[gone.thread.id] == true
+    for _, message in ipairs(gone.thread.messages) do
+      gone.known = gone.known or acked[message.id] == true
+    end
+    gone.sent = acked[gone.id] == true
   end
 
   if state.round > 0 and not over[state.round] then
@@ -158,6 +182,25 @@ function M.relocate(lines, thread)
     end
   end
   return l1, math.min(l1 + thread.l2 - thread.l1, count)
+end
+
+---The line of the other side of a diff that is level with `line` of `side`. `hunks` are
+---{ old start, old count, new start, new count }; 0 means before the first line.
+function M.facing(hunks, line, side)
+  local offset = 0
+  for _, hunk in ipairs(hunks) do
+    local start, count, other, others = hunk[1], hunk[2], hunk[3], hunk[4]
+    if side == 'new' then
+      start, count, other, others = other, others, start, count
+    end
+    if line < (count == 0 and start + 1 or start) then
+      break
+    elseif line < start + count then
+      return others == 0 and other or other + math.min(line - start, others - 1)
+    end
+    offset = offset + others - count
+  end
+  return line + offset
 end
 
 ---The next free message and thread ids.

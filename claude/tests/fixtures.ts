@@ -61,7 +61,6 @@ export default [
       "executing": false,
       "locked": false,
       "closed": false,
-      "plan": "",
       "threads": {
         "t1": {
           "l1": 12,
@@ -147,7 +146,6 @@ export default [
       "executing": false,
       "locked": true,
       "closed": false,
-      "plan": "",
       "threads": {
         "t1": {
           "l1": 1,
@@ -216,7 +214,6 @@ export default [
       "executing": false,
       "locked": false,
       "closed": false,
-      "plan": "",
       "threads": {
         "t1": {
           "l1": 10,
@@ -255,7 +252,6 @@ export default [
       "executing": false,
       "locked": true,
       "closed": false,
-      "plan": "",
       "threads": {},
       "pending": []
     }
@@ -285,7 +281,6 @@ export default [
       "executing": false,
       "locked": false,
       "closed": true,
-      "plan": "",
       "threads": {},
       "pending": []
     }
@@ -323,7 +318,6 @@ export default [
       "executing": false,
       "locked": false,
       "closed": true,
-      "plan": "",
       "threads": {
         "t1": {
           "l1": 10,
@@ -382,10 +376,6 @@ export default [
           "m1",
           "m2"
         ]
-      },
-      {
-        "e": "plan",
-        "text": "first"
       }
     ],
     "expect": {
@@ -394,7 +384,6 @@ export default [
       "executing": false,
       "locked": true,
       "closed": false,
-      "plan": "first",
       "threads": {
         "t1": {
           "l1": 10,
@@ -459,10 +448,6 @@ export default [
         ]
       },
       {
-        "e": "plan",
-        "text": "first"
-      },
-      {
         "e": "exec",
         "n": 1
       }
@@ -473,7 +458,6 @@ export default [
       "executing": true,
       "locked": false,
       "closed": false,
-      "plan": "first",
       "threads": {
         "t1": {
           "l1": 10,
@@ -538,10 +522,6 @@ export default [
         ]
       },
       {
-        "e": "plan",
-        "text": "first"
-      },
-      {
         "e": "exec",
         "n": 1
       },
@@ -563,7 +543,6 @@ export default [
       "executing": false,
       "locked": true,
       "closed": false,
-      "plan": "first",
       "threads": {
         "t1": {
           "l1": 10,
@@ -644,10 +623,6 @@ export default [
         ]
       },
       {
-        "e": "plan",
-        "text": "first"
-      },
-      {
         "e": "exec",
         "n": 1
       },
@@ -667,10 +642,6 @@ export default [
         "ids": [
           "m3"
         ]
-      },
-      {
-        "e": "plan",
-        "text": "second"
       }
     ],
     "expect": {
@@ -679,7 +650,6 @@ export default [
       "executing": false,
       "locked": true,
       "closed": false,
-      "plan": "second",
       "threads": {
         "t1": {
           "l1": 10,
@@ -760,10 +730,6 @@ export default [
         ]
       },
       {
-        "e": "plan",
-        "text": "first"
-      },
-      {
         "e": "exec",
         "n": 1
       },
@@ -783,10 +749,6 @@ export default [
         "ids": [
           "m3"
         ]
-      },
-      {
-        "e": "plan",
-        "text": "second"
       },
       {
         "e": "exec",
@@ -810,7 +772,6 @@ export default [
       "executing": false,
       "locked": true,
       "closed": false,
-      "plan": "second",
       "threads": {
         "t1": {
           "l1": 10,
@@ -829,6 +790,100 @@ export default [
     }
   },
   {
+    "name": "deleting threads: Claude is told only about what it saw",
+    "user": [
+      {
+        "e": "comment",
+        "id": "m1",
+        "thread": "t1",
+        "root": "/w/repo",
+        "file": "src/app.ts",
+        "l1": 10,
+        "l2": 14,
+        "side": "new",
+        "text": "local x = 1",
+        "body": "body 1"
+      },
+      {
+        "e": "comment",
+        "id": "m2",
+        "thread": "t2",
+        "root": "/w/repo",
+        "file": "src/app.ts",
+        "l1": 10,
+        "l2": 14,
+        "side": "new",
+        "text": "local x = 1",
+        "body": "body 2"
+      },
+      {
+        "e": "delete",
+        "id": "m3",
+        "thread": "t1"
+      },
+      {
+        "e": "delete",
+        "id": "m4",
+        "thread": "t2"
+      },
+      {
+        "e": "comment",
+        "id": "m5",
+        "thread": "t5",
+        "root": "/w/repo",
+        "file": "src/app.ts",
+        "l1": 10,
+        "l2": 14,
+        "side": "new",
+        "text": "local x = 1",
+        "body": "body 5"
+      },
+      {
+        "e": "delete",
+        "id": "m6",
+        "thread": "t9"
+      }
+    ],
+    "claude": [
+      {
+        "e": "attached",
+        "pid": 1,
+        "session": "s",
+        "cwd": "/w/repo"
+      },
+      {
+        "e": "ack",
+        "ids": [
+          "m1"
+        ]
+      },
+      {
+        "e": "reply",
+        "thread": "t1",
+        "body": "ok"
+      }
+    ],
+    "expect": {
+      "turn": "user",
+      "round": 0,
+      "executing": false,
+      "locked": true,
+      "closed": false,
+      "threads": {
+        "t5": {
+          "l1": 10,
+          "l2": 14,
+          "resolved": false,
+          "messages": 1
+        }
+      },
+      "pending": [
+        "m3",
+        "m5"
+      ]
+    }
+  },
+  {
     "name": "empty logs",
     "user": [],
     "claude": [],
@@ -838,7 +893,61 @@ export default [
       "executing": false,
       "locked": false,
       "closed": false,
-      "plan": "",
+      "threads": {},
+      "pending": []
+    }
+  },
+  {
+    "name": "handed over from Claude, then taken back in Neovim",
+    "user": [
+      {
+        "e": "take",
+        "n": 1
+      }
+    ],
+    "claude": [
+      {
+        "e": "attached",
+        "pid": 1,
+        "session": "s",
+        "cwd": "/w/repo"
+      },
+      {
+        "e": "end",
+        "n": 1
+      }
+    ],
+    "expect": {
+      "turn": "user",
+      "round": 1,
+      "executing": false,
+      "locked": true,
+      "closed": false,
+      "threads": {},
+      "pending": []
+    }
+  },
+  {
+    "name": "handed over from Claude",
+    "user": [],
+    "claude": [
+      {
+        "e": "attached",
+        "pid": 1,
+        "session": "s",
+        "cwd": "/w/repo"
+      },
+      {
+        "e": "end",
+        "n": 1
+      }
+    ],
+    "expect": {
+      "turn": "claude",
+      "round": 1,
+      "executing": false,
+      "locked": true,
+      "closed": false,
       "threads": {},
       "pending": []
     }
@@ -866,7 +975,6 @@ export default [
       "executing": false,
       "locked": false,
       "closed": false,
-      "plan": "",
       "threads": {
         "t1": {
           "l1": 10,
@@ -878,34 +986,6 @@ export default [
       "pending": [
         "m1"
       ]
-    }
-  },
-  {
-    "name": "the latest plan wins, and may be empty again",
-    "user": [],
-    "claude": [
-      {
-        "e": "plan",
-        "text": "a"
-      },
-      {
-        "e": "plan",
-        "text": "b"
-      },
-      {
-        "e": "plan",
-        "text": ""
-      }
-    ],
-    "expect": {
-      "turn": "user",
-      "round": 0,
-      "executing": false,
-      "locked": false,
-      "closed": false,
-      "plan": "",
-      "threads": {},
-      "pending": []
     }
   },
   {
@@ -975,7 +1055,6 @@ export default [
       "executing": false,
       "locked": true,
       "closed": false,
-      "plan": "",
       "threads": {
         "t1": {
           "l1": 10,
@@ -1079,7 +1158,6 @@ export default [
       "executing": false,
       "locked": true,
       "closed": false,
-      "plan": "",
       "threads": {
         "t1": {
           "l1": 10,
@@ -1238,10 +1316,6 @@ export default [
         "e": "reply",
         "thread": "t2",
         "body": "C:\\new\\table \\n \\\" \\"
-      },
-      {
-        "e": "plan",
-        "text": "{\"e\":\"close\"}\n{\"e\":\"end\",\"n\":9}"
       }
     ],
     "expect": {
@@ -1250,7 +1324,6 @@ export default [
       "executing": false,
       "locked": true,
       "closed": false,
-      "plan": "{\"e\":\"close\"}\n{\"e\":\"end\",\"n\":9}",
       "threads": {
         "t1": {
           "l1": 10,
@@ -1363,7 +1436,6 @@ export default [
       "executing": false,
       "locked": true,
       "closed": false,
-      "plan": "",
       "threads": {},
       "pending": []
     }
@@ -1402,7 +1474,6 @@ export default [
       "executing": false,
       "locked": true,
       "closed": false,
-      "plan": "",
       "threads": {},
       "pending": []
     }
@@ -1437,7 +1508,6 @@ export default [
       "executing": false,
       "locked": true,
       "closed": false,
-      "plan": "",
       "threads": {},
       "pending": []
     }
@@ -1488,7 +1558,6 @@ export default [
       "executing": false,
       "locked": true,
       "closed": false,
-      "plan": "",
       "threads": {
         "t1": {
           "l1": 10,
@@ -1544,7 +1613,6 @@ export default [
       "executing": false,
       "locked": true,
       "closed": false,
-      "plan": "",
       "threads": {
         "t1": {
           "l1": 10,

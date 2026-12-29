@@ -139,10 +139,6 @@
       "e": "reply",
       "thread": "t2",
       "body": "C:\\new\\table \\n \\\" \\"
-    },
-    {
-      "e": "plan",
-      "text": "{\"e\":\"close\"}\n{\"e\":\"end\",\"n\":9}"
     }
   ],
   "expect": {
@@ -151,7 +147,6 @@
     "executing": false,
     "locked": true,
     "closed": false,
-    "plan": "{\"e\":\"close\"}\n{\"e\":\"end\",\"n\":9}",
     "threads": {
       "t1": {
         "l1": 10,

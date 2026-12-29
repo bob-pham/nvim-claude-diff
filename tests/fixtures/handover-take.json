@@ -1,0 +1,30 @@
+{
+  "name": "handed over from Claude, then taken back in Neovim",
+  "user": [
+    {
+      "e": "take",
+      "n": 1
+    }
+  ],
+  "claude": [
+    {
+      "e": "attached",
+      "pid": 1,
+      "session": "s",
+      "cwd": "/w/repo"
+    },
+    {
+      "e": "end",
+      "n": 1
+    }
+  ],
+  "expect": {
+    "turn": "user",
+    "round": 1,
+    "executing": false,
+    "locked": true,
+    "closed": false,
+    "threads": {},
+    "pending": []
+  }
+}
