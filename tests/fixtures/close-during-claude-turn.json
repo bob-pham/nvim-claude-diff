@@ -1,0 +1,30 @@
+{
+  "name": "close while it is Claude's turn",
+  "user": [
+    {
+      "e": "end",
+      "n": 1
+    },
+    {
+      "e": "close"
+    }
+  ],
+  "claude": [
+    {
+      "e": "attached",
+      "pid": 1,
+      "session": "s",
+      "cwd": "/w/repo"
+    }
+  ],
+  "expect": {
+    "turn": "claude",
+    "round": 1,
+    "executing": false,
+    "locked": false,
+    "closed": true,
+    "plan": "",
+    "threads": {},
+    "pending": []
+  }
+}

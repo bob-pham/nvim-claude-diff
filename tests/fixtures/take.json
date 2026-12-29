@@ -1,0 +1,35 @@
+{
+  "name": "the user takes the turn back while Claude executes",
+  "user": [
+    {
+      "e": "end",
+      "n": 1
+    },
+    {
+      "e": "take",
+      "n": 1
+    }
+  ],
+  "claude": [
+    {
+      "e": "attached",
+      "pid": 1,
+      "session": "s",
+      "cwd": "/w/repo"
+    },
+    {
+      "e": "exec",
+      "n": 1
+    }
+  ],
+  "expect": {
+    "turn": "user",
+    "round": 1,
+    "executing": false,
+    "locked": true,
+    "closed": false,
+    "plan": "",
+    "threads": {},
+    "pending": []
+  }
+}

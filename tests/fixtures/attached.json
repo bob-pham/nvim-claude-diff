@@ -1,0 +1,22 @@
+{
+  "name": "attaching locks",
+  "user": [],
+  "claude": [
+    {
+      "e": "attached",
+      "pid": 1,
+      "session": "s",
+      "cwd": "/w/repo"
+    }
+  ],
+  "expect": {
+    "turn": "user",
+    "round": 0,
+    "executing": false,
+    "locked": true,
+    "closed": false,
+    "plan": "",
+    "threads": {},
+    "pending": []
+  }
+}

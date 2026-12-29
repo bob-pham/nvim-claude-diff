@@ -1,0 +1,40 @@
+{
+  "name": "an earlier round's exec does not unlock the next",
+  "user": [
+    {
+      "e": "end",
+      "n": 1
+    },
+    {
+      "e": "end",
+      "n": 2
+    }
+  ],
+  "claude": [
+    {
+      "e": "attached",
+      "pid": 1,
+      "session": "s",
+      "cwd": "/w/repo"
+    },
+    {
+      "e": "exec",
+      "n": 1
+    },
+    {
+      "e": "finish",
+      "n": 1,
+      "summary": "done"
+    }
+  ],
+  "expect": {
+    "turn": "claude",
+    "round": 2,
+    "executing": false,
+    "locked": true,
+    "closed": false,
+    "plan": "",
+    "threads": {},
+    "pending": []
+  }
+}

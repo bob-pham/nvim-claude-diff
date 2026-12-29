@@ -1,0 +1,89 @@
+{
+  "name": "a new comment moves earlier threads, and the latest wins",
+  "user": [
+    {
+      "e": "comment",
+      "id": "m1",
+      "thread": "t1",
+      "root": "/w/repo",
+      "file": "src/app.ts",
+      "l1": 10,
+      "l2": 14,
+      "side": "new",
+      "text": "local x = 1",
+      "body": "body 1"
+    },
+    {
+      "e": "comment",
+      "id": "m2",
+      "thread": "t2",
+      "root": "/w/repo",
+      "file": "src/app.ts",
+      "l1": 10,
+      "l2": 14,
+      "side": "new",
+      "text": "local x = 1",
+      "body": "body 2",
+      "anchors": {
+        "t1": [
+          11,
+          15,
+          "x"
+        ]
+      }
+    },
+    {
+      "e": "comment",
+      "id": "m3",
+      "thread": "t3",
+      "root": "/w/repo",
+      "file": "src/app.ts",
+      "l1": 10,
+      "l2": 14,
+      "side": "new",
+      "text": "local x = 1",
+      "body": "body 3",
+      "anchors": {
+        "t1": [
+          12,
+          16,
+          "x"
+        ]
+      }
+    }
+  ],
+  "claude": [],
+  "expect": {
+    "turn": "user",
+    "round": 0,
+    "executing": false,
+    "locked": false,
+    "closed": false,
+    "plan": "",
+    "threads": {
+      "t1": {
+        "l1": 12,
+        "l2": 16,
+        "resolved": false,
+        "messages": 1
+      },
+      "t2": {
+        "l1": 10,
+        "l2": 14,
+        "resolved": false,
+        "messages": 1
+      },
+      "t3": {
+        "l1": 10,
+        "l2": 14,
+        "resolved": false,
+        "messages": 1
+      }
+    },
+    "pending": [
+      "m1",
+      "m2",
+      "m3"
+    ]
+  }
+}

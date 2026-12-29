@@ -1,0 +1,11 @@
+{
+  "name": "nvim-claude-diff",
+  "owner": { "name": "Bob Pham" },
+  "plugins": [
+    {
+      "name": "nvim-review",
+      "source": "./claude",
+      "description": "Turn-based reviews of Claude's changes from Neovim"
+    }
+  ]
+}

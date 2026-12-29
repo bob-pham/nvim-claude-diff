@@ -1,0 +1,79 @@
+{
+  "name": "round 1: executing",
+  "user": [
+    {
+      "e": "comment",
+      "id": "m1",
+      "thread": "t1",
+      "root": "/w/repo",
+      "file": "src/app.ts",
+      "l1": 10,
+      "l2": 14,
+      "side": "new",
+      "text": "local x = 1",
+      "body": "body 1"
+    },
+    {
+      "e": "comment",
+      "id": "m2",
+      "thread": "t2",
+      "root": "/w/repo",
+      "file": "src/app.ts",
+      "l1": 30,
+      "l2": 30,
+      "side": "new",
+      "text": "local x = 1",
+      "body": "body 2"
+    },
+    {
+      "e": "end",
+      "n": 1
+    }
+  ],
+  "claude": [
+    {
+      "e": "attached",
+      "pid": 1,
+      "session": "s",
+      "cwd": "/w/repo"
+    },
+    {
+      "e": "ack",
+      "ids": [
+        "m1",
+        "m2"
+      ]
+    },
+    {
+      "e": "plan",
+      "text": "first"
+    },
+    {
+      "e": "exec",
+      "n": 1
+    }
+  ],
+  "expect": {
+    "turn": "claude",
+    "round": 1,
+    "executing": true,
+    "locked": false,
+    "closed": false,
+    "plan": "first",
+    "threads": {
+      "t1": {
+        "l1": 10,
+        "l2": 14,
+        "resolved": false,
+        "messages": 1
+      },
+      "t2": {
+        "l1": 30,
+        "l2": 30,
+        "resolved": false,
+        "messages": 1
+      }
+    },
+    "pending": []
+  }
+}

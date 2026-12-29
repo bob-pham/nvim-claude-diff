@@ -1,0 +1,7 @@
+{
+  "name": "nvim-review",
+  "version": "0.1.0",
+  "description": "Turn-based reviews of Claude's changes from Neovim",
+  "author": { "name": "Bob Pham" },
+  "license": "MIT"
+}
