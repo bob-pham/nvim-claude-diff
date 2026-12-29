@@ -130,10 +130,19 @@ local function block(thread, width)
   return lines
 end
 
+---The text width of the narrowest window showing the buffer in this tab, or in any tab if this one has none.
+---Virtual lines are the same in every window and are not wrapped, so a wider block would be cut off.
 local function text_width(buf)
-  local win = vim.fn.win_findbuf(buf)[1]
-  local width = win and vim.api.nvim_win_get_width(win) - vim.fn.getwininfo(win)[1].textoff or 80
-  return math.max(24, math.min(width, 100))
+  local tab, here, anywhere = vim.api.nvim_get_current_tabpage(), nil, nil
+  for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+    vim.api.nvim__redraw { win = win, valid = false } -- or `textoff` misses a sign column that was just added
+    local width = vim.api.nvim_win_get_width(win) - vim.fn.getwininfo(win)[1].textoff
+    anywhere = math.min(width, anywhere or width)
+    if vim.api.nvim_win_get_tabpage(win) == tab then
+      here = math.min(width, here or width)
+    end
+  end
+  return math.max(24, math.min(here or anywhere or 80, 100))
 end
 
 ---Puts the signs in one buffer and returns where its threads are.
@@ -290,8 +299,12 @@ function M.at(buf, line, state)
   end
 end
 
+local function float_width()
+  return math.min(90, vim.o.columns - 8)
+end
+
 local function open_float(buf, title, footer, height, relative)
-  local width = math.min(90, vim.o.columns - 8)
+  local width = float_width()
   local opts = { width = width, height = height, border = 'rounded', style = 'minimal' }
   opts.title, opts.footer = ' ' .. title .. ' ', ' ' .. footer .. ' '
   if relative == 'cursor' then
@@ -338,12 +351,36 @@ function M.input(title, send)
   vim.cmd.startinsert()
 end
 
+---As tall as the float's text is once wrapped, up to most of the screen. Returns the row that centers it.
+local function fit(win)
+  local needed = vim.api.nvim_win_text_height(win, {}).all
+  local height = math.max(3, math.min(needed, math.floor(vim.o.lines * 0.6)))
+  local config = vim.api.nvim_win_get_config(win)
+  config.height, config.row = height, math.max(0, math.floor((vim.o.lines - height) / 2) - 1)
+  vim.api.nvim_win_set_config(win, config)
+end
+
+---The thread's id and file, with the start of the path cut so that the id is never pushed off.
+local function heading(thread, room)
+  local tail = thread.resolved and '  resolved' or ''
+  local file, cut = thread.file, ''
+  local function title()
+    return ('%s  %s%s%s'):format(thread.id, cut, file, tail)
+  end
+  while file ~= '' and vim.fn.strdisplaywidth(title()) > room do
+    file, cut = vim.fn.strcharpart(file, 1), '…'
+  end
+  return title()
+end
+
 function M.fill(thread)
   local lines = core.transcript(thread)
   vim.bo[float.buf].modifiable = true
   vim.api.nvim_buf_set_lines(float.buf, 0, -1, false, lines)
   vim.bo[float.buf].modifiable = false
-  return #lines
+  if float.win and vim.api.nvim_win_is_valid(float.win) then
+    fit(float.win)
+  end
 end
 
 ---@param on { reply: fun(thread), resolve: fun(thread), delete: fun(thread) }
@@ -355,10 +392,10 @@ function M.show(thread, on)
   vim.bo[buf].bufhidden = 'wipe'
   vim.bo[buf].filetype = 'markdown'
   float = { id = thread.id, buf = buf }
-  local count = M.fill(thread)
-  local title = ('%s  %s%s'):format(thread.id, thread.file, thread.resolved and '  resolved' or '')
-  local height = math.max(3, math.min(count + 2, math.floor(vim.o.lines * 0.6)))
-  float.win = open_float(buf, title, 'r reply   x resolve/reopen   d delete   q close', height)
+  M.fill(thread)
+  local title = heading(thread, float_width() - 2) -- less the spaces around it
+  float.win = open_float(buf, title, 'r reply   x resolve/reopen   d delete   q close', 3)
+  fit(float.win)
   local function map(key, fn)
     vim.keymap.set('n', key, fn, { buffer = buf, nowait = true })
   end

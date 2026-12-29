@@ -52,6 +52,23 @@ local function land(win, thread)
   last = { id = thread.id, buf = buf, line = line }
 end
 
+---A window showing `buf` in this tab, or else in a diff's tab. A window in any other tab would leave the review.
+local function window(buf)
+  local tabs = { vim.api.nvim_get_current_tabpage() }
+  for _, repo in pairs(view.repos) do
+    if view.is_repo_open(repo) then
+      tabs[#tabs + 1] = repo.view.tabpage
+    end
+  end
+  for _, tab in ipairs(tabs) do
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+      if vim.api.nvim_win_get_buf(win) == buf then
+        return win
+      end
+    end
+  end
+end
+
 local function show(thread)
   local repo = view.repos[thread.root]
   local diff = repo and view.is_repo_open(repo) and repo.view
@@ -76,7 +93,7 @@ local function show(thread)
   -- The plan, or a file that is no longer in the diff
   local path = core.path(thread)
   local buf = vim.fn.bufadd(path)
-  local win = vim.fn.win_findbuf(buf)[1]
+  local win = window(buf)
   if not win and thread.root == '' then
     win = view.split_plan(path)
   elseif not win then

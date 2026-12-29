@@ -774,6 +774,17 @@ vim.api.nvim_create_autocmd({ 'WinResized', 'TextChanged', 'InsertLeave' }, {
   end,
 })
 
+-- These change how much room a window has for text.
+vim.api.nvim_create_autocmd('OptionSet', {
+  group = group,
+  pattern = { 'number', 'relativenumber', 'numberwidth', 'signcolumn', 'foldcolumn', 'statuscolumn' },
+  callback = function()
+    if review then
+      redraw_timer:start(40, 0, vim.schedule_wrap(draw))
+    end
+  end,
+})
+
 vim.api.nvim_create_autocmd('User', {
   group = group,
   pattern = 'DiffviewDiffBufWinEnter',
